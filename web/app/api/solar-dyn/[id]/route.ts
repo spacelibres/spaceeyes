@@ -1,5 +1,6 @@
 import { fetchSolarDyn, OrientationOutsideCoverage, OrientationControllersOutsideCoverage } from "../../../../lib/solar-dyn-server";
 import type { DynSelection } from "../../../../lib/reviewed-dyn-window";
+import { dynSelectionHeader } from "../../../../lib/dyn-selection-header";
 import type {PositionSelection} from "../../../../../platform/position-selection";
 export const runtime = "nodejs";
 export async function GET(
@@ -36,7 +37,7 @@ export async function GET(
         ...(controller?{"x-dyn-controller-selection":JSON.stringify(controller)}:{}),
         ...(selection ? {
           "x-dyn-source-sha256": selection.sourceSha256,
-          "x-dyn-selection": JSON.stringify({ records: selection.records, coverage: selection.coverage }),
+          "x-dyn-selection": dynSelectionHeader(selection),
         } : {}),
       },
     });
