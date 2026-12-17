@@ -275,7 +275,7 @@ const caches = new WeakMap<typeof fetch, DynByteCache>();
 export function dynByteCacheFor(fetcher: typeof fetch): DynByteCache {
   let cache = caches.get(fetcher);
   if (!cache) {
-    cache = new DynByteCache({ fetcher, ...(fetcher === fetch ? { store: nasaDynStore } : {}) });
+    cache = new DynByteCache({ fetcher, ...(fetcher === fetch && process.env.SPACEEYES_DYN_ON_DEMAND !== "1" ? { store: nasaDynStore } : {}) });
     caches.set(fetcher, cache);
   }
   return cache;

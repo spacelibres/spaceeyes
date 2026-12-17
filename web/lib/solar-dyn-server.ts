@@ -1,4 +1,5 @@
 import { dynByteCacheFor } from "./dyn-byte-cache.ts";
+import { selectTerminalSamples } from "./dyn-terminal-samples.ts";
 import { createHash } from "node:crypto";
 import { reviewedMissionWindow,ReviewedMissionOutsideCoverage } from "./reviewed-mission-window.ts";
 import type {PositionSelection} from "../../platform/position-selection.ts";
@@ -124,6 +125,12 @@ async function fetchTrack(
     if (type === "ori") {
       const selected = reviewedQuatWindow(bytes,epoch);bytes=selected.bytes;
       if(selected.selection)onSelection?.(selected.selection);
+    }
+    if (name === "def" && track?.startsWith("sc_") && type === "orb") {
+      const selected = selectTerminalSamples(bytes, epoch);
+      bytes = selected.bytes;
+      if (selected.domain) onDomain?.(selected.domain);
+      if (selected.selection) onSelection?.(selected.selection);
     }
     const d = decodeDyn(bytes);
     if (epoch < d.coverage.start || epoch > d.coverage.end) {

@@ -58,3 +58,5 @@ pwsh -File tools/check-core.ps1 -Renderer -ReleaseWasm -Workspace -NativeCamera 
 ## 大型模型与 WASM 的浏览器缓存
 
 网页在 HTTPS 或 localhost 注册独立 Service Worker，只拦截同源航天器模型 GLB 和核心 WASM 的普通 GET。模型成功响应在服务器给定的有效期内（最多一小时）可由浏览器 Cache Storage 复用；WASM 每次使用 HEAD 请求检查服务器 ETag，一致时复用本地字节，新版本则重新下载。两类合计缓存上限 256 MiB、最多 128 项，单文件超过 64 MiB 不写入，最多两个后台写入同时执行。过期模型、`no-cache`、`no-store`、失败、带 Range 或授权的请求不作为缓存命中，缓存不可用时仍走原始网络路径。DYN、时间、页面及其他站点请求不由该缓存处理；浏览器可以自行清理这些可重建数据。
+
+服务器设置 `SPACEEYES_DYN_ON_DEMAND=1` 后，DYN 按请求向 NASA 获取，保留限量内存去重，但不读取或写入 DYN 磁盘库。该配置只管 DYN，不会禁用模型、贴图和银河数据的磁盘缓存；不能将其当作全部 NASA 资源的无磁盘模式。

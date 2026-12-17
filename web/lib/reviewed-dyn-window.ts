@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { decodeDyn } from "../../platform/dyn-decoder.ts";
 
-export type DynSelection = { sourceSha256: string; records: [number, number]; coverage: [number, number] };
+export type DynSelection = { sourceSha256: string; records: [number, number]; coverage: [number, number]; omittedIdenticalRecords?: number[] };
 
 // Half-open record ranges, verified against the exact original payloads. Never reorder records.
 const reviewed: Record<string, { sha256: string; windows: [number, number][] }> = {
