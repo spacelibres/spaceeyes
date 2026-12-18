@@ -363,10 +363,10 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
     >
       <header>
         <div>
-          <picture>
-            <source media="(max-width: 600px)" srcSet="/icon.svg" />
-            <img src="/spacelibre.svg" alt="spacelibre" width="240" />
-          </picture>
+          <span className="spaceeyes-brand" data-color-mode="monochrome">
+            <img src="/icon.svg" alt="" width="64" height="64" />
+            <span>spaceeyes</span>
+          </span>
           {workbenchEnabled && (
             <h1>
               太空之眼 <small>SPACE EYES</small>
