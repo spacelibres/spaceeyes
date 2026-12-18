@@ -1,7 +1,7 @@
 //! Per-object solar sample; display coordinates use B(x,y,z)=(x,z,-y).
 use crate::{
     VisualSpec,
-    runtime::{CoreStore, SceneObject},
+    runtime::{CoreStore, DisplaySettings, SceneObject},
 };
 use bevy::{
     math::DVec3,
@@ -51,7 +51,8 @@ const AU_KM: f64 = 149_597_870.7;
 #[derive(Reflect, ShaderType, Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct IncidentLight {
     direction: Vec4,
-    // x = relative irradiance, y = visible fraction, z = exposure-compensated gain
+    // x = relative irradiance, y = visible fraction, z = exposure-compensated gain,
+    // w = local inspection light radius in display units (zero outside spacecraft models)
     radiometry: Vec4,
 }
 
@@ -136,12 +137,30 @@ pub(crate) fn sample(core: &crate::Core, id: &str) -> IncidentLight {
     sample_with(core, id, &[])
 }
 
+// Match camera framing in floating-origin units. Do not use the model bound
+// as a physical occulting radius or feed the inspection light into dynamics.
+fn inspection_radius(spec: Option<&VisualSpec>, radius_km: f64, units_per_km: f64) -> f32 {
+    let Some(VisualSpec::Model {
+        framing_radius_km, ..
+    }) = spec
+    else {
+        return 0.;
+    };
+    let radius = (framing_radius_km.unwrap_or(radius_km) * units_per_km) as f32;
+    if radius.is_finite() && radius > 0. {
+        radius
+    } else {
+        0.
+    }
+}
+
 /// One extension per (object revision, original material). Source maps and all
 /// StandardMaterial fields remain authoritative, including asynchronous faces.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_solar_materials(
     mut commands: Commands,
     store: Res<CoreStore>,
+    settings: Res<DisplaySettings>,
     sources: Res<Assets<StandardMaterial>>,
     mut materials: ResMut<Assets<SolarMaterial>>,
     mut events: MessageReader<AssetEvent<StandardMaterial>>,
@@ -176,7 +195,15 @@ pub(crate) fn sync_solar_materials(
                 .map(|state| (DVec3::from_array(state.position_km), state.radius_km))
                 .collect::<Vec<_>>()
         });
-        sample_with(&core, id, bodies)
+        let mut light = sample_with(&core, id, bodies);
+        if let Ok(state) = core.object_state_at(id, core.clock().epoch()) {
+            light.radiometry.w = inspection_radius(
+                core.visual_assignment(id).map(|a| &a.spec),
+                state.radius_km,
+                settings.units_per_km,
+            );
+        }
+        light
     };
     for binding in &bound {
         active.insert(binding.key);
@@ -280,6 +307,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn inspection_radius_tracks_camera_scale_without_lighting_placeholders() {
+        let mut model = VisualSpec::Model {
+            asset_id: "iss".into(),
+            scene: 0,
+            scale_km_per_unit: 0.001,
+            framing_radius_km: Some(0.05),
+            mesh_collision: false,
+        };
+        assert_eq!(inspection_radius(Some(&model), 0.01, 100.), 5.);
+        assert_eq!(inspection_radius(None, 0.01, 100.), 0.);
+        if let VisualSpec::Model {
+            framing_radius_km, ..
+        } = &mut model
+        {
+            *framing_radius_km = None;
+        }
+        assert_eq!(inspection_radius(Some(&model), 0.01, 100.), 1.);
+        assert_eq!(
+            inspection_radius(Some(&model), 0.01, 1. / AU_KM),
+            (0.01 / AU_KM) as f32
+        );
+    }
+
+    #[test]
     fn distance_is_physical_while_exposure_is_bounded() {
         assert_eq!(relative_flux(AU_KM), 1.);
         assert_eq!(relative_flux(AU_KM * 2.), 0.25);
@@ -346,6 +397,7 @@ mod tests {
         }
         let mut app = App::new();
         app.insert_resource(CoreStore(std::sync::Arc::new(std::sync::Mutex::new(core))))
+            .init_resource::<DisplaySettings>()
             .init_resource::<Assets<StandardMaterial>>()
             .init_resource::<Assets<SolarMaterial>>()
             .init_resource::<SolarMaterials>()
