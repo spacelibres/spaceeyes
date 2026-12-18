@@ -2598,3 +2598,23 @@ test("previously valid JWST recovers a rejected unknown malformed chunk while in
   assert.equal(fixtures.core().playing(),true);
  } finally {SolarSystemData.prototype.prefetchPosition=originalPrefetch;SolarSystemData.prototype.load=originalLoad;await app.dispose();}
 });
+
+test("live language changes republish only changed WASM labels while paused", async () => {
+  const fixtures = harness();
+  const app = await createWorkspace("#test", () => {}, new AbortController().signal, {
+    ...fixtures, language: "zh-CN",
+    fetch: async input => new Response(sample(String(input).includes("type=ori"))),
+  });
+  try {
+    app.play(false, 1);
+    const last = (id: string) => fixtures.labelCalls().filter(c => c.id === id).at(-1)?.text;
+    assert.equal(last("earth"), "地球");
+    app.setLanguage("fr");
+    assert.equal(last("earth"), "Terre");
+    const count = fixtures.labelCalls().length;
+    app.setLanguage("fr");
+    assert.equal(fixtures.labelCalls().length, count);
+    app.setLanguage("en");
+    assert.equal(last("earth"), "EARTH");
+  } finally { await app.dispose(); }
+});

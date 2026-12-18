@@ -15,6 +15,25 @@ await copyFile(new URL('../resources/shaders/ring-particles.wgsl', import.meta.u
 await copyFile(new URL('../resources/shaders/stellar.wgsl', import.meta.url), new URL('stellar.wgsl', shaders));
 await mkdir(fonts, { recursive: true });
 await copyFile(fontSource, new URL('FiraMono-subset.ttf', fonts));
+// Locally hosted Noto subsets are fetched only when the script is displayed.
+const labelFonts = {
+  "labels-Arabic.ttf": "49eefad1b59077843dcef9bb8ef4c45ed48927d3ef085166ff2c032bfa34aa3d",
+  "labels-Devanagari.ttf": "33ed82d75ef1986d5aac77feac55f6cde6981d3b99e7df9d922c767582f48779",
+  "labels-Hebrew.ttf": "746fa3f3b182070730a51a0bf79117a63c2341afa53a6cb3a75d682f1850d20c",
+  "labels-KR.ttf": "b7f30b12a6527c6ece4d088b46011e899b0383f0f59111e1898ec0b6b128c15c",
+  "labels-Latin.ttf": "a578735f5bec3d6bf51a2b09e509371200e886060171f8147796d3a07e0d3307",
+  "labels-SC.ttf": "5ad2682439361505fa4574283af32e80563c02e2a5b1c19d0473fa4a0621c58d",
+  "labels-Thai.ttf": "17d975505e234e29e955e1e8c176d61f296373ff9f7d21f3f1096ae27c493bd3"
+};
+for (const [file, sha] of Object.entries(labelFonts)) {
+  const source = new URL('../resources/fonts/' + file, import.meta.url);
+  const bytes = await readFile(source);
+  if (createHash('sha256').update(bytes).digest('hex') !== sha || wasm.indexOf(bytes) !== -1)
+    throw new Error('Invalid external font: ' + file);
+  await copyFile(source, new URL(file, fonts));
+}
+for (const file of ["NotoSans-OFL.txt", "NotoSansArabic-OFL.txt", "NotoSansDevanagari-OFL.txt", "NotoSansHebrew-OFL.txt", "NotoSansKR-OFL.txt", "NotoSansSC-OFL.txt", "NotoSansThai-OFL.txt"])
+  await copyFile(new URL('../resources/fonts/' + file, import.meta.url), new URL(file, fonts));
 const output = new URL('../public/wasm/', import.meta.url);
 await mkdir(output, { recursive: true });
 for (const file of ['spaceeyes_core.js', 'spaceeyes_core_bg.wasm']) {

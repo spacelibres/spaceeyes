@@ -1,3 +1,5 @@
+import { celestialName } from "./celestial-name.ts";
+import type { Language } from "./preferences.ts";
 import {
   eyesCoverageLabel,
   EYES_COVERAGE_LABEL_MANIFEST,
@@ -31,6 +33,7 @@ export class CatalogProjection<
     query: string,
     category: string,
     selected: string,
+    language?: Language,
   ) {
     const names = changingIds.map((id) =>
       eyesCoverageLabel(
@@ -41,7 +44,7 @@ export class CatalogProjection<
         )!.from,
       ),
     );
-    const phase = JSON.stringify(names);
+    const phase = JSON.stringify([language, ...names]);
     const changed = this.catalog !== catalog || this.phase !== phase;
     if (changed) {
       this.catalog = catalog;
@@ -49,13 +52,15 @@ export class CatalogProjection<
       this.labels = new Map(
         catalog.map((entry) => [
           entry.id,
-          eyesCoverageLabel(entry.id, epoch, entry.name),
+          language
+            ? celestialName(entry.id, epoch, language, entry.name)
+            : eyesCoverageLabel(entry.id, epoch, entry.name),
         ]),
       );
       this.corpus = catalog.map((entry) => ({
         entry,
         search:
-          `${entry.name} ${this.labels.get(entry.id)} ${entry.id} ${entry.keywords?.join(" ") ?? ""}`.toLowerCase(),
+          `${entry.name} ${celestialName(entry.id, epoch, "en")} ${this.labels.get(entry.id)} ${entry.id} ${entry.keywords?.join(" ") ?? ""}`.toLowerCase(),
       }));
     }
     const normalized = query.toLowerCase();

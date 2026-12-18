@@ -2355,11 +2355,35 @@ type AnnotationLabels<'w, 's> = Query<
     ),
     Without<BodyMarker>,
 >;
+fn label_font_path(text: &str) -> &'static str {
+    if text.is_ascii() {
+        return "fonts/FiraMono-subset.ttf";
+    }
+    for c in text.chars() {
+        match c as u32 {
+            0x0590..=0x05ff => return "fonts/labels-Hebrew.ttf",
+            0x0600..=0x06ff => return "fonts/labels-Arabic.ttf",
+            0x0900..=0x097f => return "fonts/labels-Devanagari.ttf",
+            0x0e00..=0x0e7f => return "fonts/labels-Thai.ttf",
+            0xac00..=0xd7af => return "fonts/labels-KR.ttf",
+            0x3000..=0x9fff | 0xff00..=0xffef => return "fonts/labels-SC.ttf",
+            _ => {}
+        }
+    }
+    "fonts/labels-Latin.ttf"
+}
+fn annotation_font(font: Handle<Font>) -> TextFont {
+    TextFont {
+        font: FontSource::Handle(font),
+        font_size: FontSize::Px(14.0),
+        ..default()
+    }
+}
 fn maintain_labels(
     commands: &mut Commands,
     labels: &mut AnnotationLabels,
     desired: Vec<(String, String, Vec2)>,
-    font: Handle<Font>,
+    mut font_for: impl FnMut(&str) -> Handle<Font>,
     opacity: &std::collections::HashMap<String, f32>,
     alive: Option<&std::collections::HashSet<String>>,
 ) {
@@ -2370,6 +2394,9 @@ fn maintain_labels(
     for (entity, label, mut text, mut node, _) in labels.iter_mut() {
         if let Some((value, pixel)) = desired.remove(&label.object) {
             if text.0 != value {
+                commands
+                    .entity(entity)
+                    .insert(annotation_font(font_for(&value)));
                 text.0 = value;
             }
             let origin = crate::screen_layout::label_origin(&label.object, pixel);
@@ -2395,13 +2422,9 @@ fn maintain_labels(
         let origin = crate::screen_layout::label_origin(&object, pixel);
         commands.spawn((
             AnnotationLabel { object },
+            annotation_font(font_for(&text)),
             Text::new(text),
             TextLayout::no_wrap(),
-            TextFont {
-                font: FontSource::Handle(font.clone()),
-                font_size: FontSize::Px(14.0),
-                ..default()
-            },
             TextColor(Color::srgba(1., 1., 1., alpha)),
             Node {
                 position_type: PositionType::Absolute,
@@ -2423,7 +2446,7 @@ fn draw_annotations(
     input: (Query<&Window>, Res<ButtonInput<MouseButton>>),
     mut labels: AnnotationLabels,
     assets: Res<AssetServer>,
-    mut label_font: Local<Option<Handle<Font>>>,
+    mut label_fonts: Local<std::collections::HashMap<&'static str, Handle<Font>>>,
     mut label_layout: Local<crate::screen_layout::LabelLayout>,
     mut fades: Local<std::collections::HashMap<String, crate::label_visibility::Fade>>,
     time: Res<Time>,
@@ -2470,7 +2493,7 @@ fn draw_annotations(
             &mut commands,
             &mut labels,
             Vec::new(),
-            Handle::default(),
+            |_| Handle::default(),
             &opacity,
             None,
         );
@@ -2481,7 +2504,7 @@ fn draw_annotations(
             &mut commands,
             &mut labels,
             Vec::new(),
-            Handle::default(),
+            |_| Handle::default(),
             &opacity,
             None,
         );
@@ -2498,7 +2521,7 @@ fn draw_annotations(
             &mut commands,
             &mut labels,
             Vec::new(),
-            Handle::default(),
+            |_| Handle::default(),
             &opacity,
             None,
         );
@@ -2926,18 +2949,17 @@ fn draw_annotations(
             *alpha *= label_layout.opacity(id);
         }
     }
-    let font = if desired_labels.is_empty() {
-        label_font.clone().unwrap_or_default()
-    } else {
-        label_font
-            .get_or_insert_with(|| assets.load("fonts/FiraMono-subset.ttf"))
-            .clone()
-    };
     maintain_labels(
         &mut commands,
         &mut labels,
         desired_labels,
-        font,
+        |text| {
+            let path = label_font_path(text);
+            label_fonts
+                .entry(path)
+                .or_insert_with(|| assets.load(path))
+                .clone()
+        },
         &opacity,
         Some(&alive_labels),
     );
@@ -3081,10 +3103,26 @@ mod label_persistence_tests {
             &mut commands,
             &mut labels,
             desired.0.clone(),
-            Handle::default(),
+            |_| Handle::default(),
             &std::collections::HashMap::from([("earth".to_owned(), 0.2)]),
             alive.0.as_ref(),
         );
+    }
+    #[test]
+    fn localized_fonts_follow_script_instead_of_object_id() {
+        for (text, name) in [
+            ("ISS", "FiraMono-subset"),
+            ("国际空间站", "labels-SC"),
+            ("地球", "labels-SC"),
+            ("지구", "labels-KR"),
+            ("Земля", "labels-Latin"),
+            ("الأرض", "labels-Arabic"),
+            ("כדור הארץ", "labels-Hebrew"),
+            ("पृथ्वी", "labels-Devanagari"),
+            ("โลก", "labels-Thai"),
+        ] {
+            assert_eq!(label_font_path(text), format!("fonts/{name}.ttf"));
+        }
     }
     #[test]
     fn label_entities_survive_frames_and_are_removed_only_when_absent() {
@@ -3105,11 +3143,11 @@ mod label_persistence_tests {
             .entity_mut(entity)
             .insert(TextColor(Color::WHITE));
         app.world_mut().resource_mut::<DesiredLabels>().0 =
-            vec![("earth".into(), "EARTH updated".into(), Vec2::splat(10.))];
+            vec![("earth".into(), "地球".into(), Vec2::splat(10.))];
         app.update();
         assert!(app.world().get::<AnnotationLabel>(entity).is_some());
         assert!((app.world().get::<TextColor>(entity).unwrap().0.alpha() - 0.2).abs() < 1e-5);
-        assert_eq!(app.world().get::<Text>(entity).unwrap().0, "EARTH updated");
+        assert_eq!(app.world().get::<Text>(entity).unwrap().0, "地球");
         assert_eq!(app.world().get::<Node>(entity).unwrap().left, Val::Px(28.));
         app.world_mut().resource_mut::<AliveLabels>().0 =
             Some(["earth".to_owned()].into_iter().collect());

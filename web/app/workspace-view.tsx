@@ -122,7 +122,7 @@ export type WorkspaceViewProps = {
   onTrails: () => void;
 };
 export default function WorkspaceView(p: WorkspaceViewProps) {
-  const { t } = useCopy();
+  const { t, language } = useCopy();
   const workbenchEnabled = p.showWorkbenchControls === true;
   const [sharing, setSharing] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
@@ -309,6 +309,7 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
     p.search,
     category,
     p.selected,
+    language,
   );
   const matches = projection.matches;
   const displayName = (entry: CatalogEntry) =>
@@ -383,7 +384,7 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
               aria-controls="catalog-panel"
               onClick={() => togglePanel("catalog")}
             >
-              探索天体
+              {t.catalog}
             </button>
             <button
               data-panel="info"
@@ -478,50 +479,54 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
             id="catalog-panel"
             className="catalog tool-panel"
             hidden={panel !== "catalog"}
-            aria-label="探索天体面板"
+            aria-label={t.catalog}
           >
             <button
               className="close-panel"
-              aria-label="关闭天体目录"
+              aria-label={t.close}
               onClick={closePanel}
             >
               ×
             </button>
-            <h2>探索太阳系</h2>
+            <h2>{t.system}</h2>
             <label className="search-label">
-              对象目录
+              {t.catalog}
               <input
                 type="search"
                 value={p.search}
                 onChange={(e) => p.setSearch(e.target.value)}
-                placeholder="搜索名称或标识"
+                placeholder={t.search}
               />
             </label>
             <label className="search-label">
-              对象分类
+              {t.category}
               <select
-                aria-label="对象分类"
+                aria-label={t.category}
                 value={category}
                 onChange={(event) => setCategory(event.target.value)}
               >
-                <option value="all">全部对象</option>
-                <option value="major">太阳与行星</option>
-                <option value="moon">天然卫星</option>
-                <option value="spacecraft">人造卫星与飞船</option>
+                <option value="all">{t.all}</option>
+                <option value="major">{t.major}</option>
+                <option value="moon">{t.moons}</option>
+                <option value="spacecraft">{t.spacecraft}</option>
               </select>
             </label>
             <p className="muted">
-              {matches.length} / {p.catalog.length} 项 · 模型按需加载
+              {matches.length} / {p.catalog.length}
             </p>
             <button
               className="overview-button"
               disabled={!p.active}
               onClick={p.onOverview}
             >
-              ↗ 返回太阳系总览
+              ↗ {t.system}
             </button>
-            <nav aria-label="太阳系对象">{catalogRows}</nav>
-            {!matches.length && <p>没有匹配对象。尝试太阳、地球或月球。</p>}
+            <nav aria-label={t.catalog}>{catalogRows}</nav>
+            {!matches.length && (
+              <p>
+                {t.search} · {t.system}
+              </p>
+            )}
           </aside>
         )}
         <section className="viewport" aria-label={t.system}>
@@ -916,7 +921,7 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
                     p.onGroups?.(e.target.checked, p.spacecraft ?? true)
                   }
                 />
-                天然卫星
+                {t.moons}
               </label>
               <label className="toggle">
                 <input
@@ -927,7 +932,7 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
                     p.onGroups?.(p.moons ?? true, e.target.checked)
                   }
                 />
-                人造卫星与飞船
+                {t.spacecraft}
               </label>
               <label className="toggle">
                 <input

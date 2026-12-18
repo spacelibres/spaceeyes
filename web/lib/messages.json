@@ -36,7 +36,13 @@
       "04 太阳风暴",
       "05 深空绿洲",
       "06 酸性未来"
-    ]
+    ],
+    "all": "全部对象",
+    "major": "太阳与行星",
+    "moons": "天然卫星",
+    "spacecraft": "人造卫星与飞船",
+    "category": "对象分类",
+    "search": "搜索名称或标识"
   },
   "zh-TW": {
     "name": "繁體中文",
@@ -75,7 +81,13 @@
       "04 太陽風暴",
       "05 深空綠洲",
       "06 酸性未來"
-    ]
+    ],
+    "all": "全部物件",
+    "major": "太陽與行星",
+    "moons": "天然衛星",
+    "spacecraft": "人造衛星與太空船",
+    "category": "物件分類",
+    "search": "搜尋名稱或識別碼"
   },
   "en": {
     "name": "English",
@@ -114,7 +126,13 @@
       "04 Solar Storm",
       "05 Deep Space Oasis",
       "06 Acid Future"
-    ]
+    ],
+    "all": "All objects",
+    "major": "Sun and planets",
+    "moons": "Moons",
+    "spacecraft": "Satellites and spacecraft",
+    "category": "Category",
+    "search": "Search by name or ID"
   },
   "ja": {
     "name": "日本語",
@@ -153,7 +171,13 @@
       "04 太陽嵐",
       "05 深宇宙オアシス",
       "06 アシッドフューチャー"
-    ]
+    ],
+    "all": "すべて",
+    "major": "太陽と惑星",
+    "moons": "衛星",
+    "spacecraft": "人工衛星と探査機",
+    "category": "分類",
+    "search": "名前または ID で検索"
   },
   "ko": {
     "name": "한국어",
@@ -192,7 +216,13 @@
       "04 태양 폭풍",
       "05 심우주 오아시스",
       "06 애시드 미래"
-    ]
+    ],
+    "all": "모든 천체",
+    "major": "태양과 행성",
+    "moons": "자연 위성",
+    "spacecraft": "인공위성과 우주선",
+    "category": "분류",
+    "search": "이름 또는 ID 검색"
   },
   "es": {
     "name": "Español",
@@ -231,7 +261,13 @@
       "04 Tormenta solar",
       "05 Oasis del espacio profundo",
       "06 Futuro ácido"
-    ]
+    ],
+    "all": "Todos",
+    "major": "Sol y planetas",
+    "moons": "Satélites naturales",
+    "spacecraft": "Satélites y naves espaciales",
+    "category": "Categoría",
+    "search": "Buscar por nombre o ID"
   },
   "pt": {
     "name": "Português",
@@ -270,7 +306,13 @@
       "04 Tempestade Solar",
       "05 Oásis do Espaço Profundo",
       "06 Futuro Ácido"
-    ]
+    ],
+    "all": "Todos",
+    "major": "Sol e planetas",
+    "moons": "Satélites naturais",
+    "spacecraft": "Satélites e naves espaciais",
+    "category": "Categoria",
+    "search": "Pesquisar nome ou ID"
   },
   "fr": {
     "name": "Français",
@@ -309,7 +351,13 @@
       "04 Tempête solaire",
       "05 Oasis cosmique",
       "06 Futur acide"
-    ]
+    ],
+    "all": "Tous les objets",
+    "major": "Soleil et planètes",
+    "moons": "Satellites naturels",
+    "spacecraft": "Satellites et engins spatiaux",
+    "category": "Catégorie",
+    "search": "Rechercher par nom ou identifiant"
   },
   "de": {
     "name": "Deutsch",
@@ -348,7 +396,13 @@
       "04 Sonnensturm",
       "05 Tiefraum-Oase",
       "06 Saure Zukunft"
-    ]
+    ],
+    "all": "Alle Objekte",
+    "major": "Sonne und Planeten",
+    "moons": "Monde",
+    "spacecraft": "Satelliten und Raumfahrzeuge",
+    "category": "Kategorie",
+    "search": "Name oder ID suchen"
   },
   "it": {
     "name": "Italiano",
@@ -387,7 +441,13 @@
       "04 Tempesta solare",
       "05 Oasi cosmica",
       "06 Futuro acido"
-    ]
+    ],
+    "all": "Tutti gli oggetti",
+    "major": "Sole e pianeti",
+    "moons": "Satelliti naturali",
+    "spacecraft": "Satelliti e veicoli spaziali",
+    "category": "Categoria",
+    "search": "Cerca nome o ID"
   },
   "ru": {
     "name": "Русский",
@@ -426,7 +486,13 @@
       "04 Солнечная буря",
       "05 Оазис дальнего космоса",
       "06 Кислотное будущее"
-    ]
+    ],
+    "all": "Все объекты",
+    "major": "Солнце и планеты",
+    "moons": "Естественные спутники",
+    "spacecraft": "Спутники и космические аппараты",
+    "category": "Категория",
+    "search": "Поиск по имени или коду"
   },
   "ar": {
     "name": "العربية",
@@ -465,7 +531,13 @@
       "04 العاصفة الشمسية",
       "05 واحة الفضاء العميق",
       "06 مستقبل حمضي"
-    ]
+    ],
+    "all": "كل الأجرام",
+    "major": "الشمس والكواكب",
+    "moons": "الأقمار الطبيعية",
+    "spacecraft": "الأقمار الصناعية والمركبات الفضائية",
+    "category": "الفئة",
+    "search": "البحث بالاسم أو المعرّف"
   },
   "hi": {
     "name": "हिन्दी",
@@ -504,7 +576,13 @@
       "04 सौर तूफ़ान",
       "05 गहन अंतरिक्ष नखलिस्तान",
       "06 अम्लीय भविष्य"
-    ]
+    ],
+    "all": "सभी पिंड",
+    "major": "सूर्य और ग्रह",
+    "moons": "प्राकृतिक उपग्रह",
+    "spacecraft": "कृत्रिम उपग्रह और अंतरिक्ष यान",
+    "category": "श्रेणी",
+    "search": "नाम या आईडी खोजें"
   },
   "id": {
     "name": "Bahasa Indonesia",
@@ -543,7 +621,13 @@
       "04 Badai Matahari",
       "05 Oasis Antariksa",
       "06 Masa Depan Asam"
-    ]
+    ],
+    "all": "Semua objek",
+    "major": "Matahari dan planet",
+    "moons": "Satelit alami",
+    "spacecraft": "Satelit dan wahana antariksa",
+    "category": "Kategori",
+    "search": "Cari nama atau ID"
   },
   "vi": {
     "name": "Tiếng Việt",
@@ -582,7 +666,13 @@
       "04 Bão mặt trời",
       "05 Ốc đảo không gian sâu",
       "06 Tương lai acid"
-    ]
+    ],
+    "all": "Tất cả",
+    "major": "Mặt Trời và các hành tinh",
+    "moons": "Vệ tinh tự nhiên",
+    "spacecraft": "Vệ tinh nhân tạo và tàu vũ trụ",
+    "category": "Phân loại",
+    "search": "Tìm theo tên hoặc mã"
   },
   "th": {
     "name": "ไทย",
@@ -621,7 +711,13 @@
       "04 พายุสุริยะ",
       "05 โอเอซิสในห้วงอวกาศลึก",
       "06 อนาคตกรด"
-    ]
+    ],
+    "all": "ทั้งหมด",
+    "major": "ดวงอาทิตย์และดาวเคราะห์",
+    "moons": "ดาวบริวาร",
+    "spacecraft": "ดาวเทียมและยานอวกาศ",
+    "category": "ประเภท",
+    "search": "ค้นหาชื่อหรือรหัส"
   },
   "tr": {
     "name": "Türkçe",
@@ -660,7 +756,13 @@
       "04 Güneş Fırtınası",
       "05 Derin Uzay Vahası",
       "06 Asit Geleceği"
-    ]
+    ],
+    "all": "Tüm nesneler",
+    "major": "Güneş ve gezegenler",
+    "moons": "Doğal uydular",
+    "spacecraft": "Yapay uydular ve uzay araçları",
+    "category": "Kategori",
+    "search": "Ad veya kimlik ara"
   },
   "nl": {
     "name": "Nederlands",
@@ -699,7 +801,13 @@
       "04 Zonnestorm",
       "05 Diepruimte-oase",
       "06 Zure toekomst"
-    ]
+    ],
+    "all": "Alle objecten",
+    "major": "Zon en planeten",
+    "moons": "Manen",
+    "spacecraft": "Satellieten en ruimtevaartuigen",
+    "category": "Categorie",
+    "search": "Zoek op naam of ID"
   },
   "pl": {
     "name": "Polski",
@@ -738,7 +846,13 @@
       "04 Burza słoneczna",
       "05 Oaza głębokiej przestrzeni",
       "06 Kwasowa przyszłość"
-    ]
+    ],
+    "all": "Wszystkie obiekty",
+    "major": "Słońce i planety",
+    "moons": "Księżyce",
+    "spacecraft": "Satelity i statki kosmiczne",
+    "category": "Kategoria",
+    "search": "Szukaj nazwy lub ID"
   },
   "fa": {
     "name": "فارسی",
@@ -777,7 +891,13 @@
       "04 طوفان خورشیدی",
       "05 واحهٔ فضای عمیق",
       "06 آیندهٔ اسیدی"
-    ]
+    ],
+    "all": "همه اجرام",
+    "major": "خورشید و سیاره‌ها",
+    "moons": "قمرهای طبیعی",
+    "spacecraft": "ماهواره‌ها و فضاپیماها",
+    "category": "دسته‌بندی",
+    "search": "جستجو با نام یا شناسه"
   },
   "uk": {
     "name": "Українська",
@@ -816,7 +936,13 @@
       "04 Сонячна буря",
       "05 Оазис далекого космосу",
       "06 Кислотне майбутнє"
-    ]
+    ],
+    "all": "Усі об’єкти",
+    "major": "Сонце та планети",
+    "moons": "Природні супутники",
+    "spacecraft": "Супутники й космічні апарати",
+    "category": "Категорія",
+    "search": "Пошук за назвою або кодом"
   },
   "he": {
     "name": "עברית",
@@ -855,6 +981,12 @@
       "04 סופת שמש",
       "05 נווה מדבר בחלל העמוק",
       "06 עתיד חומצי"
-    ]
+    ],
+    "all": "כל העצמים",
+    "major": "השמש וכוכבי הלכת",
+    "moons": "ירחים",
+    "spacecraft": "לוויינים וחלליות",
+    "category": "קטגוריה",
+    "search": "חיפוש לפי שם או מזהה"
   }
 }

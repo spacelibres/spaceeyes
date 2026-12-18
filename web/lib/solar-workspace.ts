@@ -8,7 +8,9 @@ import { eyesTrailPhase } from "../../platform/eyes-trail-policy.ts";
 import { TrajectoryWorkQueue, latestTrajectory } from "./trajectory-work.ts";
 import {missionInitialLook} from "./mission-view.ts";
 import {parentModelFraming,parentModelCollision} from "./parent-model-framing.ts";
-import {eyesCoverageLabel,EYES_COVERAGE_LABEL_MANIFEST} from "../../platform/eyes-coverage.ts";
+import {celestialName} from "./celestial-name.ts";
+import type {Language} from "./preferences.ts";
+import {EYES_COVERAGE_LABEL_MANIFEST} from "../../platform/eyes-coverage.ts";
 import {eyesModelPhase,eyesModelVariants} from "../../platform/eyes-model-phases.ts";
 import { eyesLineColor } from "../../platform/eyes-line-style.ts";
 import { shouldRefreshTrajectory, trajectoryWindowDue } from "./trajectory-refresh.ts";
@@ -174,6 +176,7 @@ export const workspaceCatalog = solarCatalog
     parentId: body.parentId ?? undefined,
   }));
 export interface WorkspaceRuntime {
+  setLanguage(language:Language):void;
   cancelSceneRestore(): void;
   restoreScene(state: SceneLinkState): Promise<void>;
   tuneStellar(settings: Record<string, number>): void;
@@ -211,6 +214,7 @@ export async function createWorkspace(
   options: {
     onStartup?: (phase: string, progress: StartupProgress) => void;
     stellarSettings?: Record<string, number>;
+    language?:Language;
     backgroundStars?: boolean;
     backgroundGalaxy?: boolean;
     loadCore?: () => Promise<{
@@ -677,6 +681,7 @@ export async function createWorkspace(
       )
       .map((body) => body.id),
   );
+  let language=options.language??"en";
   const labelTexts=new Map<string,string>();
   const modelPhaseKeys=new Map<string,string>();
   const phaseBodies=solarCatalog.filter(body=>eyesModelVariants(body.id).length>0);
@@ -686,7 +691,7 @@ export async function createWorkspace(
       labelTexts.delete(id);
       return;
     }
-    const text=eyesCoverageLabel(id,core.epoch(),getEyesDefinition(id)?.label??id).toUpperCase();
+    const text=celestialName(id,core.epoch(),language);
     if (labelTexts.get(id)===text) return;
     sdk.visual.label(id,text);
     labelTexts.set(id,text);
@@ -1308,6 +1313,12 @@ export async function createWorkspace(
     return queue;
   };
   const runtime: WorkspaceRuntime = {
+    setLanguage(next) {
+      assertLive();
+      if (next === language) return;
+      language = next;
+      for (const id of labelTexts.keys()) refreshLabel(id);
+    },
     cancelSceneRestore() {
       assertLive();
       observationToken++;

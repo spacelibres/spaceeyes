@@ -1,4 +1,5 @@
 "use client";
+import { useCopy } from "./preferences";
 import { startupProgress as initialStartupProgress } from "../lib/startup-progress";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -54,6 +55,12 @@ export default function Workspace() {
   const [jump, setJump] = useState("0");
   const [utcJump, setUtcJump] = useState("");
   const runtime = useRef<WorkspaceRuntime | null>(null);
+  const { language } = useCopy();
+  const currentLanguage = useRef(language);
+  useEffect(() => {
+    currentLanguage.current = language;
+    runtime.current?.setLanguage(language);
+  }, [language]);
   const controller = useRef<AbortController | null>(null);
   const started = useRef(false),
     mounted = useRef(true);
@@ -227,6 +234,7 @@ export default function Workspace() {
         },
         controller.current.signal,
         {
+          language: currentLanguage.current,
           stellarSettings: initialSolar,
           onStartup: (phase, progress) => {
             if (mounted.current && !controller.current?.signal.aborted)
@@ -237,6 +245,7 @@ export default function Workspace() {
         },
       );
       try {
+        runtime.current.setLanguage(currentLanguage.current);
         lastHandledHref.current = window.location.href;
         const initial = parseSceneLink(window.location.hash, knownIds);
         if (initial && runtime.current && !controller.current.signal.aborted)
