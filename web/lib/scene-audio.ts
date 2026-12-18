@@ -63,9 +63,10 @@ export class SceneAudio {
   private ctx?: AudioContext;
   private bed?: GainNode;
   private fx?: GainNode;
+  private air?: AudioBuffer;
   private sweep?: {
     gain: GainNode;
-    tone: OscillatorNode;
+    air: AudioBufferSourceNode;
     filter: BiquadFilterNode;
   };
   private timer?: ReturnType<typeof setInterval>;
@@ -160,7 +161,7 @@ export class SceneAudio {
     if (!this.sweep || !this.ctx) return;
     const now = this.ctx.currentTime;
     this.sweep.gain.gain.setTargetAtTime(0, now, 0.036);
-    this.sweep.tone.stop(now + 0.22);
+    this.sweep.air.stop(now + 0.22);
     this.sweep = undefined;
   }
 
@@ -186,33 +187,45 @@ export class SceneAudio {
     if (cue === "launch" || cue === "cancel" || cue === "arrive")
       this.stopSweep();
     if (cue === "launch") {
-      this.note(bus, 73.42, now, 0.68, 0.05, 0.14);
-      const tone = c.createOscillator(),
+      // One reusable stereo noise bed. Independent channels keep the pass wide.
+      if (!this.air) {
+        this.air = c.createBuffer(2, c.sampleRate, c.sampleRate);
+        for (let channel = 0; channel < 2; channel++) {
+          const samples = this.air.getChannelData(channel);
+          for (let i = 0; i < samples.length; i++)
+            samples[i] = Math.random() * 2 - 1;
+        }
+      }
+      const air = c.createBufferSource(),
         filter = c.createBiquadFilter(),
         gain = c.createGain();
-      tone.type = "sawtooth";
-      tone.frequency.value = 43;
-      filter.frequency.value = 120;
+      air.buffer = this.air;
+      air.loop = true;
+      filter.type = "bandpass";
+      filter.Q.value = 0.85;
+      filter.frequency.value = 520;
       gain.gain.value = 0;
-      tone.connect(filter).connect(gain).connect(bus);
-      tone.start();
-      tone.stop(now + 6);
-      this.sweep = { tone, filter, gain };
+      air.connect(filter).connect(gain).connect(bus);
+      // Let the open fifth breathe through the same envelope on interruption.
+      this.note(gain, hz(57), now, 2.8, 0.42, 0.22, -0.38);
+      this.note(gain, hz(64), now + 0.09, 3, 0.52, 0.14, 0.38);
+      air.start(now);
+      air.stop(now + 6);
+      this.sweep = { air, filter, gain };
     }
     if (this.sweep && typeof frame?.flightProgress === "number") {
-      const phase = frame.flightProgress;
-      const speed = Math.sin(Math.PI * phase);
-      this.sweep.tone.frequency.setTargetAtTime(43 + 83 * phase, now, 0.04);
+      const speed = Math.sin(Math.PI * frame.flightProgress);
       this.sweep.filter.frequency.setTargetAtTime(
-        120 + 1050 * speed,
+        520 + 1160 * speed,
         now,
-        0.05,
+        0.12,
       );
-      this.sweep.gain.gain.setTargetAtTime(0.066 * speed, now, 0.035);
+      this.sweep.gain.gain.setTargetAtTime(0.072 * speed * speed, now, 0.08);
     }
     if (cue === "arrive") {
-      this.note(bus, 293.66, now, 1.2, 0.025, 0.052, -0.25);
-      this.note(bus, 440, now + 0.085, 1.4, 0.03, 0.037, 0.25);
+      this.note(bus, hz(62), now, 2.2, 0.14, 0.022, -0.3);
+      this.note(bus, hz(69), now + 0.11, 2.4, 0.19, 0.014, 0.3);
+      this.note(bus, hz(76), now + 0.32, 2.6, 0.28, 0.005, -0.48);
     }
   }
 
