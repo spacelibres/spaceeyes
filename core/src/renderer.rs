@@ -126,6 +126,56 @@ mod display_plugin_tests {
     }
 }
 
+// Bevy 0.19.1 WebGL uses fixed arrays for up to 4096 clusters. ANGLE can
+// spend seconds compiling dynamic indexing of these arrays per PBR variant.
+// A single cluster with one camera fill reads only the first packed entries.
+// Keep the actual UBOs intact and leave storage-buffer shaders unchanged.
+#[cfg(any(target_arch = "wasm32", test))]
+fn compact_light_tables(source: &str) -> Option<String> {
+    const LIGHTS: &str = "array<ClusteredLight, 204u>";
+    const TABLE: &str = "array<vec4<u32>, 1024u>";
+    if !source.starts_with("#define_import_path bevy_pbr::mesh_view_types\n")
+        || source.matches(LIGHTS).count() != 1
+        || source.matches(TABLE).count() != 2
+    {
+        return None;
+    }
+    Some(
+        source
+            .replace(LIGHTS, "array<ClusteredLight, 4u>")
+            .replace(TABLE, "array<vec4<u32>, 4u>"),
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+fn prepare_webgl_lights(mut shaders: ResMut<Assets<Shader>>, mut prepared: Local<bool>) {
+    if *prepared {
+        return;
+    }
+    let candidate = shaders.iter().find_map(|(id, shader)| {
+        let bevy::shader::Source::Wgsl(source) = &shader.source else {
+            return None;
+        };
+        compact_light_tables(source).map(|text| (id, text))
+    });
+    if let Some((id, text)) = candidate {
+        shaders.get_mut(id).unwrap().source = bevy::shader::Source::Wgsl(text.into());
+        *prepared = true;
+    }
+}
+
+#[test]
+fn light_table_specialization_is_scoped_to_the_expected_webgl_layout() {
+    let tables = "array<ClusteredLight, 204u> array<vec4<u32>, 1024u> array<vec4<u32>, 1024u>";
+    let module =
+        format!("#define_import_path bevy_pbr::mesh_view_types\narray<ClusteredLight> {tables}");
+    assert!(compact_light_tables(tables).is_none());
+    assert!(compact_light_tables(&module.replace("204u", "205u")).is_none());
+    let result = compact_light_tables(&module).unwrap();
+    assert!(result.contains("array<ClusteredLight> array<ClusteredLight, 4u>"));
+    assert_eq!(result.matches("array<vec4<u32>, 4u>").count(), 2);
+}
+
 pub(crate) fn create_browser_app(
     core: SharedCore,
     stop: Arc<AtomicBool>,
@@ -138,6 +188,8 @@ pub(crate) fn create_browser_app(
         state.record_camera_render_status(None);
     }
     let mut app = App::new();
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(PreUpdate, prepare_webgl_lights);
     app.insert_resource(ClearColor(Color::srgb(
         13.0 / 255.0,
         23.0 / 255.0,
@@ -278,6 +330,8 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
         // Gaussian PCF kernel into every WebGL PBR program on first visit.
         #[cfg(target_arch = "wasm32")]
         bevy::light::ShadowFilteringMethod::Hardware2x2,
+        #[cfg(target_arch = "wasm32")]
+        bevy::light::cluster::ClusterConfig::Single,
         DisplayCamera,
         Transform::from_xyz(0.0, 0.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
@@ -1330,6 +1384,8 @@ mod camera_intent_render_tests {
         app.update();
         let world = app.world_mut();
         assert_eq!(world.query::<&DirectionalLight>().iter(world).count(), 1);
+        assert_eq!(world.query::<&PointLight>().iter(world).count(), 1);
+        assert_eq!(world.query::<&SpotLight>().iter(world).count(), 0);
         assert_eq!(
             world
                 .query_filtered::<&DirectionalLight, With<SolarDirectionalLight>>()

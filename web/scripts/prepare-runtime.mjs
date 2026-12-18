@@ -48,7 +48,11 @@ for (const file of ['spaceeyes_core.js', 'spaceeyes_core_bg.wasm']) {
   await copyFile(new URL(`../../core/pkg-web/${file}`, import.meta.url), new URL(file, output));
 }
 // Generate static transfer variants once per release, never per client.
-const br = brotliCompressSync(wasm, {params: {[constants.BROTLI_PARAM_QUALITY]: 7}});
+// Use the full standard Brotli window for distant repeated Bevy code.
+const br = brotliCompressSync(wasm, {params: {
+  [constants.BROTLI_PARAM_QUALITY]: 11,
+  [constants.BROTLI_PARAM_LGWIN]: 24,
+}});
 const gz = gzipSync(wasm, {level: 6});
 if (!brotliDecompressSync(br).equals(wasm) || !gunzipSync(gz).equals(wasm))
   throw Error('WASM transfer variant mismatch');
