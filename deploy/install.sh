@@ -58,6 +58,39 @@ CADDY
     exit 1
   fi
 fi
+configure_apex() (
+# Also safe to run separately on an existing www deployment.
+set -Eeuo pipefail
+config=/etc/caddy/Caddyfile
+grep -qx '# BEGIN SPACEEYES MANAGED SITE' "$config"
+if grep -qx '# BEGIN SPACEEYES APEX' "$config"; then exit 0; fi
+if grep -Eq '^[[:space:]]*(https?://)?spaceeyes\.cn([[:space:],:{]|$)' "$config"; then
+  echo 'Existing apex site requires review' >&2
+  exit 1
+fi
+candidate="$(mktemp /etc/caddy/Caddyfile.apex.XXXXXX)"
+trap 'rm -f -- "$candidate"' EXIT
+cp -a "$config" "$candidate"
+cat >> "$candidate" <<'CADDY'
+
+# BEGIN SPACEEYES APEX
+spaceeyes.cn {
+    redir https://www.spaceeyes.cn{uri} 308
+}
+# END SPACEEYES APEX
+CADDY
+caddy validate --config "$candidate" --adapter caddyfile
+backup="$(mktemp /opt/spaceeyes/Caddyfile.before-apex.XXXXXX)"
+cp -a "$config" "$backup"
+mv -f -- "$candidate" "$config"
+if ! systemctl reload caddy; then
+  cp -a "$backup" "$config"
+  systemctl reload caddy || true
+  exit 1
+fi
+echo "Apex redirect enabled. Backup: $backup"
+)
+configure_apex
 systemctl daemon-reload
 systemctl enable spaceeyes-web.service
 systemctl enable --now spaceeyes-webhook.service spaceeyes-cache.timer
