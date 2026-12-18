@@ -2258,3 +2258,13 @@ test("only optional adjacent prefetch adds directional raw-warming hints",async(
   assert.deepEqual(urls.filter(url=>url.searchParams.has('adjacent')).map(url=>url.searchParams.get('adjacent')),['forward','reverse']);
  }finally{source.dispose();}
 });
+
+test("only an explicit position coverage miss is a normal empty DYN result",async()=>{
+  for (const absence of [true,false]) {
+    const data = new SolarSystemData(context().ctx,{fetch:async()=>new Response(null,{
+      status:204,headers:absence?{"x-dyn-error":"Outside source coverage"}:{},
+    })});
+    await data.load(["earth"],5,[]);
+    assert.equal(data.status("earth")?.status,absence?"out-of-coverage":"failed");
+  }
+});

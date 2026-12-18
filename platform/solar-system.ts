@@ -256,6 +256,10 @@ export class SolarSystemData {
     ]);
     signal.throwIfAborted();
     const r = await this.#fetch(url, { signal, redirect: "error" });
+    if (r.status === 204 && !r.redirected && !url.includes("type=ori") &&
+        r.headers.get("x-dyn-error") === "Outside source coverage") {
+      throw Error("Outside source coverage");
+    }
     if (!r.ok || r.redirected) {
       await r.body?.cancel();
       const absence = r.headers.get("x-dyn-orientation-absence");

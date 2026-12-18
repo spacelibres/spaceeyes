@@ -12,6 +12,13 @@ type Policy = {
   windows: number[][];
   ambiguousEpochs?: readonly number[];
 };
+// The 22-record revision has seven samples at the same epoch (13..19).
+// Keep the incoming and outgoing spans separate, excluding the shared instant.
+const stereo2026: Policy = {
+  hash: "c8a74c4a9a83ea88cddebc14913a525ae06874a5a2f61e1d35294a3b326a547e",
+  base: 28, stride: 72, flag: 1, windows: [[0,14],[19,22]],
+  ambiguousEpochs: [914928062.138937],
+};
 const policies: Record<string, Policy> = {
   ...registry,
   "sc_voyager_1/sun/3/def": {
@@ -47,7 +54,10 @@ export function reviewedMissionWindow(
   epoch = 0,
   name = "def",
 ): { bytes: Uint8Array; selection?: DynSelection; domain?: {lowerExclusive?:number;upperExclusive?:number} } {
-  const p = policies[`${track}/${name}`];
+  const key = `${track}/${name}`;
+  const p = key === "sc_stereo_ahead/sun/orb/def" && raw.length === 1612 &&
+    createHash("sha256").update(raw).digest("hex") === stereo2026.hash
+    ? stereo2026 : policies[key];
   if (!p) return { bytes: raw };
   const hash = createHash("sha256").update(raw).digest("hex");
   if (hash !== p.hash && !p.alternateHashes?.includes(hash)) return { bytes: raw };

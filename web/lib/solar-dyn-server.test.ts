@@ -652,3 +652,16 @@ test('adjacent raw warming never bypasses a changed reviewed-source hash or star
  await dynByteCacheFor(fetcher).read('https://eyes.nasa.gov/assets/dynamic/dynamo/sc_jwst/earth/orb/81_05.dyn',signal(),true);
  await assert.rejects(fetchSolarDyn('sc_jwst',847656569.5369012,signal(),fetcher),/sample times must increase/);assert.equal(leafReads,1,'actual source validation rejects the warmed unknown hash without silently repairing it');
 });
+
+test("STEREO-A 22-record source excludes the shared epoch on both sides",async()=>{
+  const raw=new Uint8Array(await readFile(new URL("./fixtures/stereo-22-source.dyn",import.meta.url)));
+  const boundary=914928062.138937;
+  for(const [epoch,start,end] of [[850753795,0,14],[boundary+1,19,22]]){
+    const result=reviewedMissionWindow("sc_stereo_ahead/sun/orb",raw,epoch);
+    assert.deepEqual(result.selection?.records,[start,end]);
+    assert.deepEqual(result.domain,start?{lowerExclusive:boundary}:{upperExclusive:boundary});
+    assert.deepEqual(result.bytes.subarray(28),raw.subarray(28+start*72,28+end*72));
+    decodeDyn(result.bytes);
+  }
+  assert.throws(()=>reviewedMissionWindow("sc_stereo_ahead/sun/orb",raw,boundary),/Ambiguous/);
+});

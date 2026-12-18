@@ -1,4 +1,4 @@
-import { fetchSolarDyn, OrientationOutsideCoverage, OrientationControllersOutsideCoverage } from "../../../../lib/solar-dyn-server";
+import { fetchSolarDyn, PositionOutsideCoverage, OrientationOutsideCoverage, OrientationControllersOutsideCoverage } from "../../../../lib/solar-dyn-server";
 import type { DynSelection } from "../../../../lib/reviewed-dyn-window";
 import { dynSelectionHeader } from "../../../../lib/dyn-selection-header";
 import type {PositionSelection} from "../../../../../platform/position-selection";
@@ -42,6 +42,12 @@ export async function GET(
       },
     });
   } catch (e) {
+    if (e instanceof PositionOutsideCoverage) {
+      return new Response(null, {status: 204, headers: {
+        "cache-control": "no-store",
+        "x-dyn-error": "Outside source coverage",
+      }});
+    }
     return Response.json(
       { error: String(e) },
       {

@@ -40,7 +40,7 @@ export class OrientationControllersOutsideCoverage extends Error {
   readonly domain: PositionSelection;
   constructor(domain: PositionSelection) {super("Outside source coverage across orientation controllers");this.domain=domain;}
 }
-class PositionOutsideCoverage extends Error {
+export class PositionOutsideCoverage extends Error {
   readonly lowerExclusive?:number;
   readonly upperExclusive?:number;
   readonly lowerInclusive?:number;
