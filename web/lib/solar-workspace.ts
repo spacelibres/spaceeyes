@@ -635,10 +635,12 @@ export async function createWorkspace(
     }
     update({ ...state });
   };
+  let wakeDestination: (() => void) | undefined;
   const dispose = () =>
     (disposal ??= (async () => {
       observationToken++;
       closed = true;
+      wakeDestination?.();
       longTaskObserver?.disconnect();
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visibilityChanged);
       trajectoryWork.clear();
@@ -1164,6 +1166,28 @@ export async function createWorkspace(
     }
     return required;
   };
+  // An overview point is independent of the surface. Keep the current camera
+  // while its destination is loading, without blocking a superseding selection.
+  const waitForDestination = async (epoch:number, owner:number) => {
+    if (!core.performance_snapshot || !state.selected) return;
+    const planets = [...criticalDependencies(epoch)].filter(id =>
+      solarCatalog.some(body => body.id === id && body.kind === "planet") &&
+      data.status(id)?.status === "ready");
+    while (!closed && revision === owner && planets.some(id => {
+      const phase = sdk.visual.status(id)?.phase;
+      return phase === "pending" || phase === "loading";
+    })) {
+      await new Promise<void>(resolve => {
+        const done = () => {
+          wakeDestination = undefined;
+          cancelFrame(handle);
+          resolve();
+        };
+        const handle = requestFrame(done);
+        wakeDestination = done;
+      });
+    }
+  };
   const reload = (epoch: number, prioritizeSelection = false) => {
     if (closed || signal.aborted)
       return Promise.reject(new Error("工作区已关闭"));
@@ -1176,6 +1200,7 @@ export async function createWorkspace(
       return Promise.reject(new Error("超出 NASA Eyes 时间覆盖范围：1949-12-31 至 2049-12-31（UTC）"));
     }
     const current = ++revision;
+    wakeDestination?.();
     resetPositionPrefetch(true);
     state.busy = true;
     state.phase = "按对象和时间加载数据";
@@ -1250,6 +1275,7 @@ export async function createWorkspace(
           }
           lastPublishedEpoch = core.epoch();
           configure();
+          } finally {frameMonitor.recordPhase("reloadApply",workClock()-reloadApplyStarted);}
           const selectedUnavailable =
             state.selected && data.status(state.selected)?.status !== "ready";
           if (selectedUnavailable) {
@@ -1269,7 +1295,7 @@ export async function createWorkspace(
             state.phase = "所选对象数据不可用，已返回太阳系总览并暂停";
           refreshDataWarning();
           validateFollow();
-          if (!selectedUnavailable && primaryIds.length < ids.length) {
+          if (state.active && !selectedUnavailable && primaryIds.length < ids.length) {
             const remaining = ids.filter((id) => !primaryIds.includes(id));
             void data.load(remaining, epoch, [...orientationIds]).then(() => frameMonitor.measurePhase("secondaryApply", () => {
               if (closed || signal.aborted || current !== revision) return;
@@ -1286,6 +1312,10 @@ export async function createWorkspace(
               state.error = error instanceof Error ? error.message : String(error);
               emit();
             });
+          }
+          if (state.selected && !selectedUnavailable && core.performance_snapshot) {
+            await waitForDestination(epoch, current);
+            if (closed || revision !== current) return;
           }
           if (
             state.selected &&
@@ -1312,7 +1342,6 @@ export async function createWorkspace(
             );
             sdk.camera.view(state.view as "orbit" | "top" | "front" | "side");
           }
-          } finally {frameMonitor.recordPhase("reloadApply",workClock()-reloadApplyStarted);}
         } finally {
           restore.discard();
           if (!closed && current === revision) {
@@ -1873,11 +1902,25 @@ export async function createWorkspace(
       data.status().some((item) => item.id !== "sun" && item.status === "ready")
     ) {
       runtime.play(true, 1);
-      await runtime.now();
-      assertLive();
+      // Reuse the just-published tracks when still valid. Re-enter the normal
+      // loading path on a coverage boundary or a failed initial source.
+      const latest = core.utc_to_tdb(Date.now() / 1000);
+      if (baseSolarIds.every(id => {
+        if (id === "sun") return true;
+        const item = data.status(id);
+        return item?.status === "ready" && item.coverage &&
+          latest >= item.coverage[0] && latest <= item.coverage[1] &&
+          !data.needsPositionRefresh(id, latest) &&
+          (!detailedBodies.has(id) || !data.needsOrientationRefresh(id, latest));
+      })) {
+        sdk.time.seek(latest);
+        data.publishAt(latest);
+        lastPublishedEpoch = latest;
+      } else {
+        await runtime.now();
+        assertLive();
+      }
     }
-    // Let the initial ephemeris and time sync finish before streaming HDR tiles.
-    if (options.backgroundGalaxy !== false) runtime.galaxy(true);
     const preparedPhase=state.phase;
     state.phase="准备 GPU 着色器与首帧画面";
     emit();
@@ -1887,7 +1930,10 @@ export async function createWorkspace(
         ()=>baseSolarIds.every(id=>{
           if(data.status(id)?.status!=="ready")return true;
           const phase=sdk.visual.status(id)?.phase;
-          return phase==="ready"||phase==="failed";
+          // Bevy draws pickable markers for loading planets. The Sun and
+          // Moon still require their actual visuals before releasing input.
+          return phase==="ready" || phase==="failed" ||
+            (phase==="loading" && detailedBodies.has(id));
         }),signal,requestFrame,cancelFrame,
       );
       assertLive();
@@ -2101,6 +2147,8 @@ export async function createWorkspace(
       frame = requestFrame(tick);
     };
     frame = requestFrame(tick);
+    loadOverviewFamily();
+    if (options.backgroundGalaxy !== false) runtime.galaxy(true);
     return runtime;
   } catch (error) {
     await dispose();

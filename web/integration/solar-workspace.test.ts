@@ -44,7 +44,7 @@ function sample(orientation = false, end = 4e9): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function harness(initialNullEnvironmentStatus = false, startupSnapshot?:()=>string) {
+function harness(initialNullEnvironmentStatus = false, startupSnapshot?:()=>string, visualPhase = (_id:string) => "ready") {
   const registeredAssets=new Set<string>();
   const skyCalls:number[][]=[];
   const labelCalls:{id:string;text:string}[]=[];
@@ -77,7 +77,7 @@ function harness(initialNullEnvironmentStatus = false, startupSnapshot?:()=>stri
           if(startupSnapshot && property==="performance_snapshot")return startupSnapshot;
           if(startupSnapshot && property==="owned_visual_status")return (...args:any[])=>{
             const value=JSON.parse(Reflect.apply(Reflect.get(target,property),target,args));
-            return JSON.stringify(value?{...value,phase:"ready"}:null);
+            return JSON.stringify(value?{...value,phase:visualPhase(args[2])}:null);
           };
           // Rendering is replaced in this harness; GPU projection is checked separately.
           if (property === "environment_status")
@@ -2634,5 +2634,28 @@ test("palette updates reach the paused renderer without restarting or republishi
     for (const i of [2, 3, 3, -1, 6, NaN]) app.setPalette(i);
     assert.deepEqual(fixtures.skyCalls, [[0x160d21, 0xa15aff], [0x21120d, 0xff6a3d]]);
     assert.equal(fixtures.labelCalls().length, count);
+  } finally { await app.dispose(); }
+});
+
+test("overview opens with loading surfaces and a near view waits only for its own planet", {timeout:3000}, async () => {
+  let frames = 4, earthReady = false;
+  const fixtures = harness(false, () => JSON.stringify({
+    startup: {frames, pending:0, failed:0, stableFrames:frames}
+  }), id => id === "sun" || id === "moon" || (id === "earth" && earthReady) ? "ready" : "loading");
+  const openings = createWorkspace("#test", () => {}, new AbortController().signal, {
+    ...fixtures,
+    requestFrame: fn => Number(setTimeout(() => {frames+=4; fn(frames*16)}, 5)),
+    cancelFrame: id => clearTimeout(id),
+    fetch: async input => new Response(sample(String(input).includes("type=ori"))),
+  });
+  const app = await openings;
+  try {
+    assert.equal(fixtures.visuals().filter(x => x.spec.faceAssets).length, 8);
+    const selecting = app.select("earth");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.notEqual(fixtures.focused(), "earth");
+    earthReady = true;
+    await selecting;
+    assert.equal(fixtures.focused(), "earth");
   } finally { await app.dispose(); }
 });

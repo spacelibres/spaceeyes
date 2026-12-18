@@ -274,6 +274,10 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
         },
         // Analytic tonemapping keeps render lookup images out of the executable.
         bevy::core_pipeline::tonemapping::Tonemapping::KhronosPbrNeutral,
+        // Neither light below uses shadow maps. Avoid compiling an unused
+        // Gaussian PCF kernel into every WebGL PBR program on first visit.
+        #[cfg(target_arch = "wasm32")]
+        bevy::light::ShadowFilteringMethod::Hardware2x2,
         DisplayCamera,
         Transform::from_xyz(0.0, 0.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
@@ -2435,6 +2439,26 @@ fn maintain_labels(
         ));
     }
 }
+fn pending_planet_marker(planet: bool, phase: Option<&VisualPhase>) -> bool {
+    planet && matches!(phase, Some(VisualPhase::Loading | VisualPhase::Pending))
+}
+
+#[test]
+fn only_pending_planets_use_ephemeris_markers() {
+    for phase in [VisualPhase::Pending, VisualPhase::Loading] {
+        assert!(pending_planet_marker(true, Some(&phase)));
+        assert!(!pending_planet_marker(false, Some(&phase)));
+    }
+    for phase in [
+        VisualPhase::Failed,
+        VisualPhase::Suspended,
+        VisualPhase::Ready,
+    ] {
+        assert!(!pending_planet_marker(true, Some(&phase)));
+    }
+    assert!(!pending_planet_marker(true, None));
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_annotations(
     telemetry: Option<Res<crate::render_timings::RenderTimings>>,
@@ -2611,12 +2635,13 @@ fn draw_annotations(
             continue;
         }
         let distance = scientific_camera.distance(DVec3::from_array(state.position_km));
-        let weight = if id == "sun" {
-            100
-        } else if matches!(
+        let planet = matches!(
             id,
             "mercury" | "venus" | "earth" | "mars" | "jupiter" | "saturn" | "uranus" | "neptune"
-        ) {
+        );
+        let weight = if id == "sun" {
+            100
+        } else if planet {
             50
         } else if id.starts_with("sc_") {
             30
@@ -2626,12 +2651,10 @@ fn draw_annotations(
         label_layout
             .priorities
             .insert(id.to_owned(), (weight, distance));
-        if !core
-            .visual_status(id)
-            .ok()
-            .flatten()
-            .is_some_and(|status| status.phase == VisualPhase::Ready)
-        {
+        // A point marker depends on the ephemeris, not on the six surface images.
+        let phase = core.visual_status(id).ok().flatten().map(|v| &v.phase);
+        let loading_planet = pending_planet_marker(planet, phase);
+        if !loading_planet && phase != Some(&VisualPhase::Ready) {
             continue;
         }
         let position = to_display(state.position_km);
@@ -2676,7 +2699,7 @@ fn draw_annotations(
         if pixel.x < 0. || pixel.y < 0. || pixel.x > viewport.x || pixel.y > viewport.y {
             continue;
         }
-        if projected_radius >= 6. {
+        if !loading_planet && projected_radius >= 6. {
             continue;
         }
         let emissive = core.visual_assignment(id).and_then(|v| match v.spec {
@@ -2688,7 +2711,11 @@ fn draw_annotations(
                 stellar_marker_color(tuning.value("surfaceColor") as u32)
             })
         });
-        let opacity = ((6. - projected_radius) / 3.).clamp(0., 1.);
+        let opacity = if loading_planet {
+            1.
+        } else {
+            ((6. - projected_radius) / 3.).clamp(0., 1.)
+        };
         let (size, color) = if let Some(c) = emissive {
             (14., Color::srgba(c[0], c[1], c[2], opacity))
         } else {
@@ -2875,13 +2902,8 @@ fn draw_annotations(
                     &spheres,
                     id,
                 );
-                let visual_ready = core
-                    .visual_status(id)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|status| status.phase == VisualPhase::Ready);
-                let object_visible = visible_objects.contains(id);
-                let allowed = local_system && !blocked && visual_ready && object_visible;
+                // The marker pass already checked phase, projection and occlusion.
+                let allowed = local_system && !blocked && visible_objects.contains(id);
                 let coverage = (state.radius_km
                     / scientific_camera
                         .distance(DVec3::from_array(state.position_km))
