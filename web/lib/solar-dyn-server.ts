@@ -68,6 +68,8 @@ async function fetchTrack(
   const read = async (name: string) => {
     const url = `https://eyes.nasa.gov/assets/dynamic/dynamo/${track ?? (type === "ori" ? `${id}/ori` : item.orbPath)}/${name}.dyn`;
     validating = undefined;
+    // A refreshed index can reuse a segment number for a different time span.
+    if (!allowLocalRetry && name !== "def") cache.evict(url);
     const bytes = await cache.read(url, signal);
     visited.add(url);
     validating = url;
@@ -170,11 +172,18 @@ async function fetchTrack(
   } catch (error) {
     // Transport failures are not cached. Reject reviewed/decoded HTTP-200 bytes
     // too, so a corrected upstream resource can be fetched immediately.
-    if (!signal.aborted && !(error instanceof PositionOutsideCoverage) &&
-        !(error instanceof OrientationOutsideCoverage)) {
+    const missingChild = visited.size > 0 && !validating &&
+      /^Error: NASA DYN HTTP (403|404|410)$/.test(String(error));
+    const mismatchedChild = visited.size > 1 && validating !== undefined &&
+      [...visited].some(url => cache.canRefreshLocal(url));
+    if (!signal.aborted && (mismatchedChild || (!(error instanceof PositionOutsideCoverage) &&
+        !(error instanceof OrientationOutsideCoverage)))) {
       let retryUpstream = false;
-      for (const url of visited) retryUpstream = cache.evict(url, url === validating) || retryUpstream;
-      if (allowLocalRetry && retryUpstream && !String(error).includes("Outside source coverage"))
+      // Invalidate the parent chain together. A stale local def.dyn can point
+      // at a file NASA has renumbered (TESS), even if the file itself is valid.
+      for (const url of visited)
+        retryUpstream = cache.evict(url, missingChild || mismatchedChild || url === validating) || retryUpstream;
+      if (allowLocalRetry && retryUpstream && (mismatchedChild || !String(error).includes("Outside source coverage")))
         return fetchTrack(id, epoch, signal, fetcher, type, onSelection, track, onDomain, adjacent, false);
     }
     throw error;

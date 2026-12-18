@@ -114,6 +114,9 @@ export class DynByteCache {
     if (invalidateLocal) this.#store?.invalidate(url);
     return retryUpstream;
   }
+  canRefreshLocal(url: string) {
+    return !!this.#entries.get(url)?.local && !!this.#store && !this.#store.offline;
+  }
   clear() {
     this.#generation++;
     this.#entries.clear();

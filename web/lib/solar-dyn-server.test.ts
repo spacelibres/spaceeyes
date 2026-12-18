@@ -665,3 +665,34 @@ test("STEREO-A 22-record source excludes the shared epoch on both sides",async()
   }
   assert.throws(()=>reviewedMissionWindow("sc_stereo_ahead/sun/orb",raw,boundary),/Ambiguous/);
 });
+
+test("a missing child of a stale local index refreshes the root and resolves the new number", async () => {
+  const { nasaDynStore } = await import("./nasa-dyn-store.ts");
+  const { definition, child } = fixtures();
+  const previous = globalThis.fetch;
+  const original = {read:nasaDynStore.read, write:nasaDynStore.write, invalidate:nasaDynStore.invalidate};
+  const old = new Uint8Array(52);
+  old.set(definition);
+  const view = new DataView(old.buffer);
+  view.setInt32(24, 3, true);
+  view.setFloat64(36, 4, true);
+  view.setFloat64(44, 10, true);
+  const calls:string[] = [];
+  const invalid = new Set<string>();
+  try {
+    nasaDynStore.read = async url => url.endsWith("def.dyn") && !invalid.has(url) ? old : undefined;
+    nasaDynStore.invalidate = url => { invalid.add(url); };
+    nasaDynStore.write = async () => {};
+    globalThis.fetch = async input => {
+      const name = String(input).split("/").at(-1)!;
+      calls.push(name);
+      if (name === "001.dyn") return new Response(null, {status:403});
+      return new Response(name === "def.dyn" ? definition : child);
+    };
+    assert.equal(decodeDyn(await fetchSolarDyn("moon", 7, signal())).kind, "inline");
+    assert.deepEqual(calls, ["001.dyn", "def.dyn", "000.dyn"]);
+  } finally {
+    globalThis.fetch = previous;
+    Object.assign(nasaDynStore, original);
+  }
+});
