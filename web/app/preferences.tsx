@@ -19,12 +19,15 @@ import {
 const Preferences = createContext({
   language: "zh-CN" as Language,
   index: 0,
+  classic: false,
+  changeLogo: (_classic:boolean) => {},
   changeLanguage: (_value: Language) => {},
   changeTheme: (_value: number) => {},
 });
 export function useCopy() {
-  const { language } = useContext(Preferences);
-  return { language, t: messages[language] };
+  const { language, index, classic } = useContext(Preferences);
+  const icon = classic ? "/icon.svg" : `/assets/icon-${index}.svg`;
+  return { language, index, classic, icon, t: messages[language] };
 }
 function read(key: string) {
   try {
@@ -42,6 +45,7 @@ function save(key: string, value: string) {
 }
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>("zh-CN");
+  const [classic, setClassic] = useState(false);
   const [index, setIndex] = useState(0);
   useLayoutEffect(() => {
     setLanguage(
@@ -53,6 +57,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           : [navigator.language]),
       ]),
     );
+    setClassic(read("spaceeyes.logo") === "classic");
     setIndex(paletteIndex(read("spaceeyes.palette")));
   }, []);
   useLayoutEffect(() => {
@@ -69,6 +74,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       value={{
         language,
         index,
+        classic,
+        changeLogo(value) {
+          setClassic(value);
+          save("spaceeyes.logo", value ? "classic" : "orbit");
+        },
         changeLanguage(value) {
           setLanguage(value);
           save("spacelibre.lang", value);
@@ -84,6 +94,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         },
       }}
     >
+      <link rel="icon" href={classic ? "/icon.svg" : `/assets/icon-${index}.svg`} />
       <title>{"SpaceEyes · " + messages[language].system}</title>
       {children}
     </Preferences.Provider>
@@ -91,7 +102,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 }
 
 export function PreferencesMenu() {
-  const { language, index, changeLanguage, changeTheme } =
+  const { language, index, changeLanguage, changeTheme, classic, changeLogo } =
     useContext(Preferences);
   const t = messages[language];
   const title = t.language + " · " + t.theme;
@@ -176,6 +187,15 @@ export function PreferencesMenu() {
                 }}
               />
               {t.palettes[i]}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="logo-choice">
+          <legend>{t.logoStyles[0]}</legend>
+          {[false,true].map((value,i) => (
+            <label key={i}>
+              <input type="radio" name="logo" checked={classic === value} onChange={() => changeLogo(value)} />
+              {t.logoStyles[i+1]}
             </label>
           ))}
         </fieldset>

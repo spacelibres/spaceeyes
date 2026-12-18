@@ -12,7 +12,7 @@ export default function LoadingScene({
   planets?: { ready: number; total: number; failed: number };
   onCancel: () => void;
 }) {
-  const { language, t } = useCopy();
+  const { language, t, icon, classic } = useCopy();
   const stage = progress.stage === "ready" ? "✓" : t[progress.stage];
   const percent = (progress.completedStages / progress.totalStages) * 100;
   return (
@@ -29,9 +29,9 @@ export default function LoadingScene({
             strokeDasharray={`${percent} 100`}
           />
         </svg>
-        <img src="/icon.svg" alt="" width="64" height="64" />
+        <img src={icon} alt="" width="64" height="64" />
       </div>
-      <p className="loading-kicker">SpaceEyes</p>
+      <p className="loading-kicker" data-color-mode={classic ? "monochrome" : "full"}>SpaceEyes</p>
       <h2>{t.loading}</h2>
       <p className="loading-detail" role="status">
         {language === "zh-CN" ? detail || progress.label : stage}

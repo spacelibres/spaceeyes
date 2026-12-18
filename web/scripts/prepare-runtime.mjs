@@ -1,7 +1,15 @@
 import { createHash } from 'node:crypto';
 import { brotliCompressSync, brotliDecompressSync, constants, gzipSync, gunzipSync } from 'node:zlib';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-// The label font is a server resource, never a payload inside the executable.
+await mkdir(new URL("../public/assets/", import.meta.url), { recursive: true });
+// Resolve the approved full-color master without touching its structural mask.
+const iconMaster = await readFile(new URL('../resources/icon-primary.svg', import.meta.url), 'utf8');
+const schemes = JSON.parse(await readFile(new URL('../lib/palettes.json', import.meta.url), 'utf8'));
+for (const [index, palette] of schemes.entries()) {
+  const icon = iconMaster.replace('stroke="#002044"', 'stroke="'+palette.planetOnDark+'"')
+    .replace('fill="#007bff"', 'fill="'+palette.primaryOnDark+'"');
+  await writeFile(new URL('../public/assets/icon-'+index+'.svg', import.meta.url), icon);
+}
 const fontSource = new URL('../resources/fonts/FiraMono-subset.ttf', import.meta.url);
 const font = await readFile(fontSource);
 if (font.length !== 18848 || createHash('sha256').update(font).digest('hex') !== '45131c5e913a5c7b4311101303e3c320a97b93a27a64b7262b533ee0d31ae03c') throw new Error('External label font does not match the pinned asset.');
@@ -48,7 +56,7 @@ await writeFile(new URL('spaceeyes_core_bg.wasm.br', output), br);
 await writeFile(new URL('spaceeyes_core_bg.wasm.gz', output), gz);
 console.log('Prepared renderer WASM runtime; external font verified absent from WASM, surfaces load on selection.');
 await copyFile(new URL('../resources/shaders/starfield.wgsl', import.meta.url), new URL('starfield.wgsl', shaders));
-await copyFile(new URL('../resources/shaders/galaxy.wgsl', import.meta.url), new URL('galaxy.wgsl', shaders));
+await copyFile(new URL('../resources/shaders/galaxy.wgsl', import.meta.url), new URL('galaxy-theme.wgsl', shaders));
 
 await copyFile(new URL('../resources/shaders/prominence.wgsl', import.meta.url), new URL('prominence.wgsl', shaders));
 

@@ -1,3 +1,44 @@
+#appearance-panel .logo-choice {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.immersive .spaceeyes-brand b { font-weight: inherit; }
+.immersive .spaceeyes-brand[data-color-mode="full"] {
+  position: relative;
+  text-transform: uppercase;
+  letter-spacing: .15em;
+  font-size: clamp(15px,2vw,25px);
+  gap: clamp(8px,1.2vw,16px);
+}
+.spaceeyes-brand[data-color-mode="full"] b {
+  color: color-mix(in srgb,var(--primaryOnDark) 55%,white);
+}
+.spaceeyes-brand[data-color-mode="full"]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0 -15% 0 19%;
+  border-bottom: 1px solid var(--primaryOnDark);
+  border-radius: 50%;
+  transform: rotate(-4deg);
+  mask-image: linear-gradient(90deg,transparent,black 47%,transparent);
+  box-shadow: 0 5px 12px -8px var(--primaryOnDark);
+}
+.immersive .scene-loading {
+  background:
+    radial-gradient(ellipse at 72% 90%, color-mix(in srgb,var(--planetOnDark) 10%, transparent),transparent 60%),
+    radial-gradient(ellipse at 36% 36%,color-mix(in srgb,var(--primaryOnDark) 22%,var(--deep)),var(--deep) 69%);
+}
+.loading-kicker[data-color-mode="full"] { text-transform: uppercase; }
+.immersive .nasa-timeline {
+  background: radial-gradient(ellipse 49% 50% at 50% 50%, color-mix(in srgb,var(--primaryOnDark) 10%,var(--deep)) 0%, transparent 100%);
+}
+@media(max-width: 380px) {
+  .immersive .spaceeyes-brand[data-color-mode="full"] { letter-spacing: .06em; font-size: 13px; }
+}
 .appearance {
   pointer-events: auto;
 }

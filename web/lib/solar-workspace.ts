@@ -9,7 +9,7 @@ import { TrajectoryWorkQueue, latestTrajectory } from "./trajectory-work.ts";
 import {missionInitialLook} from "./mission-view.ts";
 import {parentModelFraming,parentModelCollision} from "./parent-model-framing.ts";
 import {celestialName} from "./celestial-name.ts";
-import type {Language} from "./preferences.ts";
+import {palettes, type Language} from "./preferences.ts";
 import {EYES_COVERAGE_LABEL_MANIFEST} from "../../platform/eyes-coverage.ts";
 import {eyesModelPhase,eyesModelVariants} from "../../platform/eyes-model-phases.ts";
 import { eyesLineColor } from "../../platform/eyes-line-style.ts";
@@ -60,6 +60,7 @@ export interface HostCore extends WasmCoreBinding {
   renderer_work_pending?(count: number): void;
   camera_render_status?(): string;
   pick_object(u: number, v: number): string | undefined;
+  renderer_sky_colors?(deep:number,primary:number):void;
   start_renderer(canvas: string): void;
   stop_renderer(): void;
   free(): void;
@@ -176,6 +177,7 @@ export const workspaceCatalog = solarCatalog
     parentId: body.parentId ?? undefined,
   }));
 export interface WorkspaceRuntime {
+  setPalette(index:number):void;
   setLanguage(language:Language):void;
   cancelSceneRestore(): void;
   restoreScene(state: SceneLinkState): Promise<void>;
@@ -214,6 +216,7 @@ export async function createWorkspace(
   options: {
     onStartup?: (phase: string, progress: StartupProgress) => void;
     stellarSettings?: Record<string, number>;
+    palette?:number;
     language?:Language;
     backgroundStars?: boolean;
     backgroundGalaxy?: boolean;
@@ -264,6 +267,15 @@ export async function createWorkspace(
   reportStartup("catalog");
   const core = new module.WasmCore(),
     host = new PluginHost(new WasmCorePort(core));
+  let lastPalette = -1;
+  function setPalette(index:number) {
+    signal.throwIfAborted();
+    if (lastPalette === index || !Number.isInteger(index) || !palettes[index]) return;
+    const {deep, primaryOnDark} = palettes[index];
+    core.renderer_sky_colors?.(parseInt(deep.slice(1),16),parseInt(primaryOnDark.slice(1),16));
+    lastPalette = index;
+  }
+  setPalette(options.palette ?? 0);
   const visibilityChanged = () => {frameMonitor.reset();lastFrame = undefined;core.renderer_visible?.(typeof document === "undefined" || !document.hidden);};
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", visibilityChanged);
   core.renderer_visible?.(typeof document === "undefined" || !document.hidden);
@@ -1313,6 +1325,7 @@ export async function createWorkspace(
     return queue;
   };
   const runtime: WorkspaceRuntime = {
+    setPalette(next) { assertLive(); setPalette(next); },
     setLanguage(next) {
       assertLive();
       if (next === language) return;

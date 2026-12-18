@@ -11,16 +11,16 @@ pub(crate) struct GalaxyMaterial {
     #[uniform(2)]
     intensity: Vec4,
     #[uniform(3)]
-    tile: Vec4,
+    sky_colors: [Vec4; 2],
     #[uniform(4)]
     sampling: Vec4,
 }
 impl Material for GalaxyMaterial {
     fn vertex_shader() -> ShaderRef {
-        "shaders/galaxy.wgsl".into()
+        "shaders/galaxy-theme.wgsl".into()
     }
     fn fragment_shader() -> ShaderRef {
-        "shaders/galaxy.wgsl".into()
+        "shaders/galaxy-theme.wgsl".into()
     }
     fn alpha_mode(&self) -> AlphaMode {
         AlphaMode::Blend
@@ -129,6 +129,8 @@ const TILE_DOWNLOADS: usize = 3;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_environment(
     mut commands: Commands,
+    mut clear: ResMut<ClearColor>,
+    mut colors: Local<Option<([u32; 2], [Vec4; 2])>>,
     mut lod: ResMut<crate::deep_lod::DeepSpaceLod>,
     cameras: Query<(Entity, &Transform, &Projection), With<crate::renderer::DisplayCamera>>,
     store: Res<CoreStore>,
@@ -140,6 +142,16 @@ pub(crate) fn sync_environment(
     mut pending: Local<Vec<Handle<Image>>>,
 ) {
     let Ok(mut core) = store.0.lock() else { return };
+    let rgb = core.sky_colors.unwrap_or([0x0d1721, 0x007bff]);
+    if colors.as_ref().map(|c| c.0) != Some(rgb) {
+        let linear = rgb.map(|n| {
+            let color = Color::srgb_u8((n >> 16) as u8, (n >> 8) as u8, n as u8);
+            color.to_linear().to_vec4()
+        });
+        clear.0 = Color::linear_rgb(linear[0].x, linear[0].y, linear[0].z);
+        *colors = Some((rgb, linear));
+    }
+    let sky_colors = colors.as_ref().unwrap().1;
     // Keep in-flight requests counted across camera changes, even if their
     // meshes have already gone away. Completed and failed loads free slots.
     pending.retain(|image| {
@@ -346,6 +358,7 @@ pub(crate) fn sync_environment(
             Visibility::Hidden
         };
         if let Some(mut m) = materials.get_mut(&l.material) {
+            m.sky_colors = sky_colors;
             m.intensity = Vec4::new(
                 env.spec.intensity * 2f32.powf(lod.exposure),
                 lod.black,
@@ -386,7 +399,7 @@ pub(crate) fn sync_environment(
         let material = materials.add(GalaxyMaterial {
             image: image.clone(),
             intensity: Vec4::new(env.spec.intensity, 0., 0., 0.),
-            tile: *tile,
+            sky_colors,
             sampling: *sampling,
         });
         commands.spawn((
@@ -483,6 +496,7 @@ mod tests {
             .insert_resource(CoreStore(std::sync::Arc::new(std::sync::Mutex::new(
                 crate::Core::default(),
             ))))
+            .init_resource::<ClearColor>()
             .init_resource::<crate::deep_lod::DeepSpaceLod>()
             .insert_resource(Assets::<Mesh>::default())
             .insert_resource(Assets::<GalaxyMaterial>::default())
@@ -497,7 +511,7 @@ mod tests {
             .add(GalaxyMaterial {
                 image: default(),
                 intensity: Vec4::ONE,
-                tile: Vec4::ONE,
+                sky_colors: [Vec4::ZERO; 2],
                 sampling: Vec4::ONE,
             });
         let entity = app

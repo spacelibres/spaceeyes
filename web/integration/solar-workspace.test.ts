@@ -46,6 +46,7 @@ function sample(orientation = false, end = 4e9): Uint8Array<ArrayBuffer> {
 
 function harness(initialNullEnvironmentStatus = false, startupSnapshot?:()=>string) {
   const registeredAssets=new Set<string>();
+  const skyCalls:number[][]=[];
   const labelCalls:{id:string;text:string}[]=[];
   const visuals: { id: string; spec: Record<string, any> }[] = [];
   const focusCalls: string[] = [];
@@ -84,6 +85,7 @@ function harness(initialNullEnvironmentStatus = false, startupSnapshot?:()=>stri
               initialNullEnvironmentStatus && environmentStatusReads++ === 0
                 ? "null"
                 : JSON.stringify({ phase: "disabled", desiredLod });
+          if (property === "renderer_sky_colors") return (...colors:number[]) => skyCalls.push(colors);
           if (property === "pick_object") return () => picked;
           if (property === "start_renderer" || property === "stop_renderer")
             return () => {};
@@ -182,6 +184,7 @@ function harness(initialNullEnvironmentStatus = false, startupSnapshot?:()=>stri
     step: (time: number) => {measuredWorkMs=Math.max(measuredWorkMs,time);callback?.(time);},
     visuals: () => visuals,
     registeredAssets: () => registeredAssets,
+    skyCalls,
     labelCalls: () => labelCalls,
     solar: () => solar,
     focusCalls: () => focusCalls,
@@ -2616,5 +2619,20 @@ test("live language changes republish only changed WASM labels while paused", as
     assert.equal(fixtures.labelCalls().length, count);
     app.setLanguage("en");
     assert.equal(last("earth"), "EARTH");
+  } finally { await app.dispose(); }
+});
+
+test("palette updates reach the paused renderer without restarting or republishing labels", async () => {
+  const fixtures = harness();
+  const app = await createWorkspace("#test", () => {}, new AbortController().signal, {
+    ...fixtures, palette: 2,
+    fetch: async input => new Response(sample(String(input).includes("type=ori"))),
+  });
+  try {
+    app.play(false, 1);
+    const count = fixtures.labelCalls().length;
+    for (const i of [2, 3, 3, -1, 6, NaN]) app.setPalette(i);
+    assert.deepEqual(fixtures.skyCalls, [[0x160d21, 0xa15aff], [0x21120d, 0xff6a3d]]);
+    assert.equal(fixtures.labelCalls().length, count);
   } finally { await app.dispose(); }
 });

@@ -69,6 +69,11 @@ impl WasmCore {
     }
 
     #[cfg(feature = "browser-render")]
+    pub fn renderer_sky_colors(&self, deep: u32, primary: u32) -> Result<(), String> {
+        self.lock()?.sky_colors = Some([deep, primary]);
+        Ok(())
+    }
+    #[cfg(feature = "browser-render")]
     pub fn renderer_work_pending(&self, pending: u32) -> Result<(), String> {
         self.frame_budget
             .lock()

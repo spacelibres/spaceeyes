@@ -55,7 +55,12 @@ export default function Workspace() {
   const [jump, setJump] = useState("0");
   const [utcJump, setUtcJump] = useState("");
   const runtime = useRef<WorkspaceRuntime | null>(null);
-  const { language } = useCopy();
+  const { language, index } = useCopy();
+  const currentPalette = useRef(index);
+  useEffect(() => {
+    currentPalette.current = index;
+    runtime.current?.setPalette(index);
+  }, [index]);
   const currentLanguage = useRef(language);
   useEffect(() => {
     currentLanguage.current = language;
@@ -234,6 +239,7 @@ export default function Workspace() {
         },
         controller.current.signal,
         {
+          palette: currentPalette.current,
           language: currentLanguage.current,
           stellarSettings: initialSolar,
           onStartup: (phase, progress) => {
@@ -245,6 +251,7 @@ export default function Workspace() {
         },
       );
       try {
+        runtime.current.setPalette(currentPalette.current);
         runtime.current.setLanguage(currentLanguage.current);
         lastHandledHref.current = window.location.href;
         const initial = parseSceneLink(window.location.hash, knownIds);

@@ -122,7 +122,7 @@ export type WorkspaceViewProps = {
   onTrails: () => void;
 };
 export default function WorkspaceView(p: WorkspaceViewProps) {
-  const { t, language } = useCopy();
+  const { t, language, icon, classic } = useCopy();
   const workbenchEnabled = p.showWorkbenchControls === true;
   const [sharing, setSharing] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
@@ -366,9 +366,9 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
     >
       <header>
         <div>
-          <span className="spaceeyes-brand" data-color-mode="monochrome">
-            <img src="/icon.svg" alt="" width="64" height="64" />
-            <span>SpaceEyes</span>
+          <span className="spaceeyes-brand" data-color-mode={classic ? "monochrome" : "full"}>
+            <img src={icon} alt="" width="64" height="64" />
+            <span>Space<b>Eyes</b></span>
           </span>
           {workbenchEnabled && (
             <h1>
