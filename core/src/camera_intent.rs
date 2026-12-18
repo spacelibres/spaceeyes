@@ -1,6 +1,9 @@
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CameraRenderStatus {
+    pub hovered_id: Option<String>,
+    /// Normalized rendered camera blend. None on manual takeover.
+    pub flight_progress: Option<f32>,
     pub focused_id: Option<String>,
     pub epoch_tdb_seconds: f64,
     pub framing_reference_id: Option<String>,
@@ -313,6 +316,8 @@ mod tests {
         let mut c = core();
         assert!(c.camera_render_status().is_none());
         let status = CameraRenderStatus {
+            hovered_id: Some("b".into()),
+            flight_progress: Some(0.5),
             focused_id: Some("a".into()),
             epoch_tdb_seconds: 123.,
             framing_reference_id: Some("a".into()),
@@ -329,6 +334,8 @@ mod tests {
         assert_eq!(c.camera_render_status().unwrap().position_km, [1., 2., 3.]);
         let json = serde_json::to_value(c.camera_render_status()).unwrap();
         assert_eq!(json["focusedId"], "a");
+        assert_eq!(json["hoveredId"], "b");
+        assert_eq!(json["flightProgress"], 0.5);
         let mut invalid = status;
         invalid.position_km[0] = f64::NAN;
         c.record_camera_render_status(Some(invalid));

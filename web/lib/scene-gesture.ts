@@ -44,3 +44,20 @@ export class SceneGesture {
     return undefined;
   }
 }
+
+// Use the OS double-click interval via MouseEvent.detail. Both releases must
+// be genuine taps on the same projected target, even when the scene moves.
+export class FlightClick {
+  private previous?: string;
+  private tap = false;
+  release(valid: boolean) {
+    this.tap = valid;
+    if (!valid) this.previous = undefined;
+  }
+  click(count: number, id?: string) {
+    const fly = this.tap && count === 2 && !!id && id === this.previous;
+    this.previous = this.tap && count === 1 ? id : undefined;
+    this.tap = false;
+    return fly;
+  }
+}

@@ -14,7 +14,7 @@ import ObservationTimeline from "./observation-timeline";
 import { startupProgress, type StartupProgress } from "../lib/startup-progress";
 import SolarTuningPanel from "./solar-tuning-panel";
 import { TouchCamera } from "../lib/touch-camera";
-import { SceneGesture } from "../lib/scene-gesture";
+import { FlightClick, SceneGesture } from "../lib/scene-gesture";
 import type { StarfieldProgress } from "../../platform/starfield-source";
 export type CatalogEntry = {
   id: string;
@@ -93,6 +93,8 @@ export type WorkspaceViewProps = {
   onStart: () => void;
   onStop: () => void;
   onSelect: (id: string) => void;
+  onCursor?: (u: number, v: number) => void;
+  onHitTest?: (u: number, v: number) => string | undefined;
   onPick: (u: number, v: number) => Promise<boolean>;
   onFocus: () => void;
   onFollow: (referenceId?: string) => void;
@@ -249,10 +251,12 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
   };
   const touch = useRef(new TouchCamera());
   const gesture = useRef(new SceneGesture());
+  const clicks = useRef(new FlightClick());
   const pickRevision = useRef(0);
   useEffect(
     () => () => {
       pickRevision.current++;
+      clicks.current.release(false);
       gesture.current.cancel();
       touch.current.clear();
     },
@@ -566,6 +570,7 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
               ) {
                 event.preventDefault();
                 event.stopPropagation();
+                clicks.current.release(false);
                 gesture.current.cancel();
                 event.currentTarget.setPointerCapture(event.pointerId);
                 return;
@@ -588,15 +593,31 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
                 }
                 return;
               }
+              const rect = event.currentTarget.getBoundingClientRect();
+              if (rect.width && rect.height)
+                p.onCursor?.((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
               gesture.current.move(event);
             }}
             onPointerCancel={() => {
+              p.onCursor?.(-1, -1);
+              clicks.current.release(false);
               gesture.current.cancel();
               touch.current.clear();
             }}
             onPointerLeave={() => {
+              p.onCursor?.(-1, -1);
+              clicks.current.release(false);
               gesture.current.cancel();
               touch.current.clear();
+            }}
+            onClick={(event) => {
+              if (!p.active || event.button !== 0 || event.detail < 1) return;
+              const rect = event.currentTarget.getBoundingClientRect();
+              if (!rect.width || !rect.height) return;
+              const u = (event.clientX - rect.left) / rect.width;
+              const v = (event.clientY - rect.top) / rect.height;
+              const id = p.onHitTest?.(u, v);
+              if (clicks.current.click(event.detail, id) && id) p.onSelect(id);
             }}
             onPointerUp={(event) => {
               let point: [number, number] | undefined;
@@ -610,6 +631,10 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
                 );
                 point = touch.current.end(event.pointerId);
               } else point = gesture.current.end(event);
+              if (event.pointerType === "mouse") {
+                clicks.current.release(p.active && !!point);
+                return;
+              }
               if (!p.active || !point) return;
               const rect = event.currentTarget.getBoundingClientRect();
               if (rect.width <= 0 || rect.height <= 0) return;

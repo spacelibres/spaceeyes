@@ -69,6 +69,12 @@ impl WasmCore {
     }
 
     #[cfg(feature = "browser-render")]
+    pub fn renderer_cursor(&self, u: f32, v: f32) -> Result<(), String> {
+        self.lock()?.canvas_cursor =
+            ((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)).then_some([u, v]);
+        Ok(())
+    }
+    #[cfg(feature = "browser-render")]
     pub fn renderer_cinema(&self, enabled: bool) -> Result<(), String> {
         self.lock()?.cinema = enabled;
         Ok(())

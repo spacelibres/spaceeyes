@@ -1,5 +1,6 @@
 {
   "zh-CN": {
+    "audio": ["声音", "音乐", "音效"],
     "cameraStyles": ["镜头模式", "电影", "标准"],
     "name": "简体中文",
     "theme": "配色方案",
@@ -51,6 +52,7 @@
     ]
   },
   "zh-TW": {
+    "audio": ["聲音", "音樂", "音效"],
     "cameraStyles": ["鏡頭模式", "電影", "標準"],
     "name": "繁體中文",
     "theme": "配色方案",
@@ -102,6 +104,7 @@
     ]
   },
   "en": {
+    "audio": ["Audio", "Music", "Effects"],
     "cameraStyles": ["Camera motion", "Cinematic", "Standard"],
     "name": "English",
     "theme": "Color scheme",
@@ -153,6 +156,7 @@
     ]
   },
   "ja": {
+    "audio": ["サウンド", "音楽", "効果音"],
     "cameraStyles": ["カメラ動作", "シネマ", "標準"],
     "name": "日本語",
     "theme": "配色",
@@ -204,6 +208,7 @@
     ]
   },
   "ko": {
+    "audio": ["사운드", "음악", "효과음"],
     "cameraStyles": ["카메라 모드", "시네마", "표준"],
     "name": "한국어",
     "theme": "색상 테마",
@@ -255,6 +260,7 @@
     ]
   },
   "es": {
+    "audio": ["Audio", "Música", "Efectos"],
     "cameraStyles": ["Cámara", "Cine", "Estándar"],
     "name": "Español",
     "theme": "Paleta de colores",
@@ -306,6 +312,7 @@
     ]
   },
   "pt": {
+    "audio": ["Áudio", "Música", "Efeitos"],
     "cameraStyles": ["Câmera", "Cinema", "Padrão"],
     "name": "Português",
     "theme": "Paleta de cores",
@@ -357,6 +364,7 @@
     ]
   },
   "fr": {
+    "audio": ["Audio", "Musique", "Effets"],
     "cameraStyles": ["Caméra", "Cinéma", "Standard"],
     "name": "Français",
     "theme": "Palette de couleurs",
@@ -408,6 +416,7 @@
     ]
   },
   "de": {
+    "audio": ["Audio", "Musik", "Effekte"],
     "cameraStyles": ["Kamerafahrt", "Kino", "Standard"],
     "name": "Deutsch",
     "theme": "Farbschema",
@@ -459,6 +468,7 @@
     ]
   },
   "it": {
+    "audio": ["Audio", "Musica", "Effetti"],
     "cameraStyles": ["Camera", "Cinema", "Standard"],
     "name": "Italiano",
     "theme": "Schema colori",
@@ -510,6 +520,7 @@
     ]
   },
   "ru": {
+    "audio": ["Звук", "Музыка", "Эффекты"],
     "cameraStyles": ["Камера", "Кино", "Стандарт"],
     "name": "Русский",
     "theme": "Цветовая схема",
@@ -561,6 +572,7 @@
     ]
   },
   "ar": {
+    "audio": ["الصوت", "الموسيقى", "المؤثرات"],
     "cameraStyles": ["حركة الكاميرا", "سينمائي", "قياسي"],
     "name": "العربية",
     "theme": "نظام الألوان",
@@ -612,6 +624,7 @@
     ]
   },
   "hi": {
+    "audio": ["ऑडियो", "संगीत", "प्रभाव"],
     "cameraStyles": ["कैमरा गति", "सिनेमाई", "मानक"],
     "name": "हिन्दी",
     "theme": "रंग योजना",
@@ -663,6 +676,7 @@
     ]
   },
   "id": {
+    "audio": ["Audio", "Musik", "Efek"],
     "cameraStyles": ["Kamera", "Sinematik", "Standar"],
     "name": "Bahasa Indonesia",
     "theme": "Skema warna",
@@ -714,6 +728,7 @@
     ]
   },
   "vi": {
+    "audio": ["Âm thanh", "Nhạc", "Hiệu ứng"],
     "cameraStyles": ["Máy quay", "Điện ảnh", "Tiêu chuẩn"],
     "name": "Tiếng Việt",
     "theme": "Bảng màu",
@@ -765,6 +780,7 @@
     ]
   },
   "th": {
+    "audio": ["เสียง", "ดนตรี", "เอฟเฟกต์"],
     "cameraStyles": ["กล้อง", "ภาพยนตร์", "มาตรฐาน"],
     "name": "ไทย",
     "theme": "ชุดสี",
@@ -816,6 +832,7 @@
     ]
   },
   "tr": {
+    "audio": ["Ses", "Müzik", "Efektler"],
     "cameraStyles": ["Kamera", "Sinema", "Standart"],
     "name": "Türkçe",
     "theme": "Renk şeması",
@@ -867,6 +884,7 @@
     ]
   },
   "nl": {
+    "audio": ["Geluid", "Muziek", "Effecten"],
     "cameraStyles": ["Camera", "Filmisch", "Standaard"],
     "name": "Nederlands",
     "theme": "Kleurenschema",
@@ -918,6 +936,7 @@
     ]
   },
   "pl": {
+    "audio": ["Dźwięk", "Muzyka", "Efekty"],
     "cameraStyles": ["Kamera", "Kinowa", "Standardowa"],
     "name": "Polski",
     "theme": "Kolorystyka",
@@ -969,6 +988,7 @@
     ]
   },
   "fa": {
+    "audio": ["صدا", "موسیقی", "جلوه‌ها"],
     "cameraStyles": ["حرکت دوربین", "سینمایی", "استاندارد"],
     "name": "فارسی",
     "theme": "طرح رنگ",
@@ -1020,6 +1040,7 @@
     ]
   },
   "uk": {
+    "audio": ["Звук", "Музика", "Ефекти"],
     "cameraStyles": ["Камера", "Кіно", "Стандарт"],
     "name": "Українська",
     "theme": "Колірна схема",
@@ -1071,6 +1092,7 @@
     ]
   },
   "he": {
+    "audio": ["שמע", "מוזיקה", "אפקטים"],
     "cameraStyles": ["תנועת מצלמה", "קולנועית", "רגילה"],
     "name": "עברית",
     "theme": "ערכת צבעים",

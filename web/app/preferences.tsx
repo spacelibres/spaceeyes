@@ -19,6 +19,8 @@ import {
 const Preferences = createContext({
   language: "zh-CN" as Language,
   index: 0,
+  music: true, effects: true,
+  changeSound: (_key:"music"|"effects", _enabled:boolean) => {},
   cinematic: true,
   changeCinema: (_value:boolean) => {},
   classic: false,
@@ -27,9 +29,9 @@ const Preferences = createContext({
   changeTheme: (_value: number) => {},
 });
 export function useCopy() {
-  const { language, index, classic, cinematic } = useContext(Preferences);
+  const { language, index, classic, cinematic, music, effects } = useContext(Preferences);
   const icon = classic ? "/icon.svg" : `/assets/icon-${index}.svg`;
-  return { language, index, classic, cinematic, icon, t: messages[language] };
+  return { language, index, classic, cinematic, music, effects, icon, t: messages[language] };
 }
 function read(key: string) {
   try {
@@ -47,6 +49,7 @@ function save(key: string, value: string) {
 }
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>("zh-CN");
+  const [sound, setSound] = useState({ music:true, effects:true });
   const [cinematic, setCinematic] = useState(true);
   const [classic, setClassic] = useState(false);
   const [index, setIndex] = useState(0);
@@ -60,6 +63,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           : [navigator.language]),
       ]),
     );
+    setSound({ music:read("spaceeyes.music") !== "off", effects:read("spaceeyes.effects") !== "off" });
     setCinematic((read("spaceeyes.camera") ?? (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "standard" : "cinema")) === "cinema");
     setClassic(read("spaceeyes.logo") === "classic");
     setIndex(paletteIndex(read("spaceeyes.palette")));
@@ -80,6 +84,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         index,
         classic,
         cinematic,
+        ...sound,
+        changeSound(key,enabled) {
+          setSound(previous => ({...previous,[key]:enabled}));
+          save("spaceeyes."+key,enabled?"on":"off");
+        },
         changeCinema(value) {
           setCinematic(value);
           save("spaceeyes.camera", value ? "cinema" : "standard");
@@ -111,7 +120,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 }
 
 export function PreferencesMenu() {
-  const { language, index, changeLanguage, changeTheme, classic, changeLogo, cinematic, changeCinema } =
+  const { language, index, changeLanguage, changeTheme, classic, changeLogo, cinematic, changeCinema, music, effects, changeSound } =
     useContext(Preferences);
   const t = messages[language];
   const title = t.language + " · " + t.theme;
@@ -172,6 +181,16 @@ export function PreferencesMenu() {
             ))}
           </select>
         </label>
+        <fieldset className="logo-choice">
+          <legend>{t.audio[0]}</legend>
+          {(["music","effects"] as const).map((key,i) => (
+            <label key={key}>
+              <input type="checkbox" name={key} checked={key === "music" ? music : effects}
+                onChange={event => changeSound(key,event.target.checked)} />
+              {t.audio[i+1]}
+            </label>
+          ))}
+        </fieldset>
         <fieldset>
           <legend>{t.theme}</legend>
           {palettes.map((p, i) => (

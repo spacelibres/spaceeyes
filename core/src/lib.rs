@@ -165,6 +165,8 @@ pub struct Core {
     cinema: bool,
     #[cfg(feature = "browser-render")]
     flight_signal: [f32; 4],
+    #[cfg(feature = "browser-render")]
+    canvas_cursor: Option<[f32; 2]>,
     model_joint_aims: HashMap<String, Vec<JointAim>>,
     model_joint_statuses: HashMap<String, serde_json::Value>,
     stellar_tuning: HashMap<String, StellarTuning>,

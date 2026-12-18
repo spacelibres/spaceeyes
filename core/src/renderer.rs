@@ -38,6 +38,7 @@ type FramingNodes<'w, 's> = Query<
 >;
 #[derive(Resource)]
 struct OrbitView {
+    flight_progress: Option<f32>,
     motion: crate::camera_motion::Motion,
     // SDK/UI intentions remain valid when focus moves from the canvas to controls.
     host_zoom: crate::camera_motion::Motion,
@@ -67,6 +68,7 @@ impl Default for OrbitView {
             host_zoom_out: false,
             target: None,
             focus_revision: 0,
+            flight_progress: None,
             framing_radius_km: 0.,
             system_framing_km: None,
             frame: Quat::IDENTITY,
@@ -597,6 +599,7 @@ fn update_focus(
         }
     }
     core.flight_signal = [0.; 4];
+    orbit.flight_progress = None;
     let old_settings = settings.clone();
     let key = format!(
         "{}:{}:{}",
@@ -631,6 +634,7 @@ fn update_focus(
         orbit.motion.clear();
         orbit.host_zoom.clear();
     }
+    let was_blending = blend.elapsed < blend_duration;
     if !view_changed
         && !blend.cinema
         && orbit.input_active
@@ -1133,6 +1137,10 @@ fn update_focus(
         }
         let previous = *transform;
         *transform = blend.apply(&key, previous, desired, &old_settings, &settings, delta);
+        // Only an uninterrupted blend can report arrival.
+        if view_changed || !was_blending || !orbit.input_active {
+            orbit.flight_progress = Some(blend.elapsed / blend_duration);
+        }
         if blend.cinema && blend.elapsed < blend_duration {
             let phase = blend.elapsed / blend_duration;
             let strength = (4. * phase * (1. - phase)).powi(3);
@@ -1363,6 +1371,8 @@ fn enforce_camera_collision(
         .and_then(|id| core.object_state_at(id, core.clock().epoch()).ok())
         .map(|body| body.position_km);
     let status = crate::CameraRenderStatus {
+        hovered_id: None,
+        flight_progress: orbit.as_ref().and_then(|v| v.flight_progress),
         focused_id: core.focused_object().map(str::to_owned),
         epoch_tdb_seconds: core.clock().epoch(),
         framing_reference_id,
@@ -2712,7 +2722,34 @@ fn draw_annotations(
         .as_ref()
         .map(|t| t.scope(crate::render_timings::Stage::Annotations));
     lines.clear();
+    let mut desired_labels = Vec::new();
+    let measured: std::collections::HashMap<String, Vec2> = labels
+        .iter_mut()
+        .filter_map(|(_, label, _, _, layout)| {
+            layout
+                .filter(|l| l.size.x > 0. && l.size.y > 0.)
+                .map(|l| (label.object.clone(), l.size + Vec2::splat(4.)))
+        })
+        .collect();
+    let mut opacity = std::collections::HashMap::new();
+    let Ok(mut core) = store.0.lock() else {
+        maintain_labels(
+            &mut commands,
+            &mut labels,
+            Vec::new(),
+            |_| Handle::default(),
+            &opacity,
+            None,
+        );
+        return;
+    };
     let (windows, buttons) = input;
+    #[cfg(target_arch = "wasm32")]
+    let cursor = {
+        let _ = windows;
+        core.canvas_cursor
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     let cursor = windows.iter().next().and_then(|window| {
         window
             .cursor_position()
@@ -2729,27 +2766,6 @@ fn draw_annotations(
     if let Ok(mut frame) = picks.0.lock() {
         *frame = PickFrame::default();
     }
-    let mut desired_labels = Vec::new();
-    let measured: std::collections::HashMap<String, Vec2> = labels
-        .iter_mut()
-        .filter_map(|(_, label, _, _, layout)| {
-            layout
-                .filter(|l| l.size.x > 0. && l.size.y > 0.)
-                .map(|l| (label.object.clone(), l.size + Vec2::splat(4.)))
-        })
-        .collect();
-    let mut opacity = std::collections::HashMap::new();
-    let Ok(core) = store.0.lock() else {
-        maintain_labels(
-            &mut commands,
-            &mut labels,
-            Vec::new(),
-            |_| Handle::default(),
-            &opacity,
-            None,
-        );
-        return;
-    };
     let Ok((camera, camera_transform, projection)) = camera.single() else {
         maintain_labels(
             &mut commands,
@@ -3034,6 +3050,7 @@ fn draw_annotations(
                 &trajectory_focus,
             )
         });
+        let highlighted = hovered.as_deref() == Some(id);
         if let Some(points) = points.filter(|_| visibility > 0.) {
             let mut orientation = [1., 0., 0., 0.];
             let origin = if let Some(origin) = style.and_then(|s| s.origin_id.as_deref()) {
@@ -3056,9 +3073,14 @@ fn draw_annotations(
                 orientation,
                 true,
             );
-            let color = style
+            let mut color = style
                 .and_then(|s| s.color_rgba)
                 .unwrap_or([0.35, 0.55, 0.7, 1.]);
+            if highlighted {
+                for channel in &mut color[..3] {
+                    *channel = 0.28 + 0.92 * *channel;
+                }
+            }
             let observer = (core.focused_object() == Some(id)).then(|| {
                 crate::orbit_lines::reference_point(
                     std::array::from_fn(|i| scientific_camera[i] - origin[i]),
@@ -3090,7 +3112,7 @@ fn draw_annotations(
                     if a.is_finite() && b.is_finite() {
                         let opacity = visibility
                             * color[3]
-                            * crate::trajectory_render::opacity(id, hovered.as_deref() == Some(id));
+                            * crate::trajectory_render::opacity(id, highlighted);
                         let ca = crate::trajectory_render::color(color, opacity * alpha_a);
                         let cb = crate::trajectory_render::color(color, opacity * alpha_b);
                         lines.line(
@@ -3100,7 +3122,7 @@ fn draw_annotations(
                             cb,
                             crate::trajectory_render::widths(
                                 style.and_then(|s| s.kind.as_deref()) == Some("trail"),
-                                hovered.as_deref() == Some(id),
+                                highlighted,
                                 [alpha_a, alpha_b],
                             ),
                         );
@@ -3192,6 +3214,9 @@ fn draw_annotations(
     }
     if let Ok(mut frame) = picks.0.lock() {
         *frame = pick_frame;
+    }
+    if let Some(status) = &mut core.camera_render_status {
+        status.hovered_id = hovered;
     }
     for (id, _, _) in &desired_labels {
         if let Some(alpha) = opacity.get_mut(id) {

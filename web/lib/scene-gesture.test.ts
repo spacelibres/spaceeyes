@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SceneGesture, type ScenePointer } from "./scene-gesture.ts";
+import {
+  FlightClick,
+  SceneGesture,
+  type ScenePointer,
+} from "./scene-gesture.ts";
 const point = (changes: Partial<ScenePointer> = {}): ScenePointer => ({
   pointerId: 1,
   clientX: 50,
@@ -36,4 +40,26 @@ test("secondary buttons, cancellation, and multi-touch cannot select", () => {
   gesture.begin(point());
   gesture.begin(point({ pointerId: 2, isPrimary: false }));
   assert.equal(gesture.end(point()), undefined);
+});
+
+test("only the second primary tap on the same object flies", () => {
+  const clicks = new FlightClick();
+  for (const id of ["earth", "moon", "sc_iss"]) {
+    clicks.release(true);
+    assert.equal(clicks.click(1, id), false);
+    clicks.release(true);
+    assert.equal(clicks.click(2, id), true);
+    clicks.release(true);
+    assert.equal(clicks.click(3, id), false);
+  }
+  clicks.release(true);
+  clicks.click(1, "mars");
+  clicks.release(true);
+  assert.equal(clicks.click(2, "earth"), false);
+  clicks.release(true);
+  clicks.click(1, "earth");
+  clicks.release(false);
+  assert.equal(clicks.click(2, "earth"), false);
+  clicks.release(true);
+  assert.equal(clicks.click(2), false);
 });

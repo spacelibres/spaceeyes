@@ -60,6 +60,7 @@ export interface HostCore extends WasmCoreBinding {
   renderer_work_pending?(count: number): void;
   camera_render_status?(): string;
   pick_object(u: number, v: number): string | undefined;
+  renderer_cursor?(u:number,v:number):void;
   renderer_cinema?(enabled:boolean):void;
   renderer_sky_colors?(deep:number,primary:number):void;
   start_renderer(canvas: string): void;
@@ -190,6 +191,8 @@ export interface WorkspaceRuntime {
   starfield(enabled: boolean): Promise<void>;
   retryStarfield(): Promise<void>;
   observeAvailable(): Promise<void>;
+  cursor(u:number,v:number):void;
+  hitTest(u: number, v: number): string | undefined;
   pick(u: number, v: number): Promise<boolean>;
   select(id: string): Promise<void>;
   focus(): void;
@@ -219,6 +222,7 @@ export async function createWorkspace(
     onStartup?: (phase: string, progress: StartupProgress) => void;
     stellarSettings?: Record<string, number>;
     cinematic?:boolean;
+    onCameraFrame?: (frame?: Readonly<Record<string,unknown>>) => void;
     palette?:number;
     language?:Language;
     backgroundStars?: boolean;
@@ -1548,6 +1552,8 @@ export async function createWorkspace(
       if (data.status(id)?.status === "ready") sdk.camera.focus(id);
       emit();
     },
+    cursor(u,v) { if (!closed) core.renderer_cursor?.(u,v); },
+    hitTest(u,v) { assertLive(); return core.pick_object(u,v); },
     async pick(u, v) {
       assertLive();
       const id = core.pick_object(u, v);
@@ -1962,6 +1968,7 @@ export async function createWorkspace(
       if(accepted===undefined){frame=requestFrame(tick);return;}
       const workStarted=workClock();
       try {trajectoryCameraSnapshot=JSON.parse(core.camera_render_status?.()??"null")??undefined;} catch {trajectoryCameraSnapshot=undefined;}
+      options.onCameraFrame?.(trajectoryCameraSnapshot);
       try {
         if (!state.busy) {
           const elapsed = lastFrame === undefined ? 0 : accepted;

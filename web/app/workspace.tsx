@@ -1,4 +1,5 @@
 "use client";
+import { SceneAudio } from "../lib/scene-audio";
 import { useCopy } from "./preferences";
 import { startupProgress as initialStartupProgress } from "../lib/startup-progress";
 import { useEffect, useRef, useState } from "react";
@@ -55,7 +56,27 @@ export default function Workspace() {
   const [jump, setJump] = useState("0");
   const [utcJump, setUtcJump] = useState("");
   const runtime = useRef<WorkspaceRuntime | null>(null);
-  const { language, index, cinematic } = useCopy();
+  const { language, index, cinematic, music, effects } = useCopy();
+  const audio = useRef<SceneAudio | null>(null);
+  useEffect(() => {
+    const sound = new SceneAudio();
+    audio.current = sound;
+    const unlock = () => sound.unlock();
+    const visibility = () => sound.hidden(document.hidden);
+    window.addEventListener("pointerdown", unlock, true);
+    window.addEventListener("keydown", unlock, true);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("pointerdown", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+      document.removeEventListener("visibilitychange", visibility);
+      sound.dispose();
+      audio.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    audio.current?.configure(music && state.active, effects && state.active);
+  }, [music, effects, state.active]);
   const currentCinema = useRef(cinematic);
   useEffect(() => {
     currentCinema.current = cinematic;
@@ -245,6 +266,7 @@ export default function Workspace() {
         controller.current.signal,
         {
           cinematic: currentCinema.current,
+          onCameraFrame: frame => audio.current?.frame(frame),
           palette: currentPalette.current,
           language: currentLanguage.current,
           stellarSettings: initialSolar,
@@ -375,6 +397,8 @@ export default function Workspace() {
         void current?.dispose();
       }}
       onSelect={(id) => action((value) => value.select(id), "push")}
+      onCursor={(u,v) => runtime.current?.cursor(u,v)}
+      onHitTest={(u,v) => runtime.current?.hitTest(u,v)}
       onPick={async (u, v) =>
         Boolean(await action((value) => value.pick(u, v), "push"))
       }
