@@ -1,3 +1,4 @@
+import { useCopy } from "./preferences";
 import { STARTUP_STAGES, type StartupProgress } from "../lib/startup-progress";
 
 export default function LoadingScene({
@@ -11,9 +12,11 @@ export default function LoadingScene({
   planets?: { ready: number; total: number; failed: number };
   onCancel: () => void;
 }) {
+  const { language, t } = useCopy();
+  const stage = progress.stage === "ready" ? "✓" : t[progress.stage];
   const percent = (progress.completedStages / progress.totalStages) * 100;
   return (
-    <div className="scene-loading" aria-label="三维场景加载" aria-busy="true">
+    <div className="scene-loading" aria-label={t.loading} aria-busy="true">
       <div className="loading-emblem" aria-hidden="true">
         <svg viewBox="0 0 120 120">
           <circle cx="60" cy="60" r="54" />
@@ -29,29 +32,29 @@ export default function LoadingScene({
         <img src="/icon.svg" alt="" width="64" height="64" />
       </div>
       <p className="loading-kicker">SpaceEyes</p>
-      <h2>正在进入三维工作区</h2>
+      <h2>{t.loading}</h2>
       <p className="loading-detail" role="status">
-        {detail || progress.label}
+        {language === "zh-CN" ? detail || progress.label : stage}
       </p>
       <div
         className="loading-progress"
         role="progressbar"
-        aria-label="初始化阶段进度"
+        aria-label={t.progress}
         aria-valuemin={0}
         aria-valuemax={progress.totalStages}
         aria-valuenow={progress.completedStages}
-        aria-valuetext={`已完成 ${progress.completedStages}/${progress.totalStages} 个准备阶段，${progress.label}`}
+        aria-valuetext={`${progress.completedStages}/${progress.totalStages} · ${stage}`}
       >
         <span style={{ width: `${percent}%` }} />
       </div>
       <div className="loading-caption">
-        <span>阶段进度</span>
+        <span>{t.progress}</span>
         <span>
           {progress.completedStages} / {progress.totalStages}
         </span>
       </div>
       <ol className="loading-stages">
-        {STARTUP_STAGES.map(([id, , name], index) => (
+        {STARTUP_STAGES.map(([id], index) => (
           <li
             key={id}
             className={
@@ -68,18 +71,18 @@ export default function LoadingScene({
                 ? "✓"
                 : String(index + 1).padStart(2, "0")}
             </span>
-            {name}
+            {t[id]}
           </li>
         ))}
       </ol>
       {progress.stage === "data" && planets && (
         <p className="loading-resources">
-          行星显示资源 {planets.ready} / {planets.total} 已就绪
-          {planets.failed ? ` · ${planets.failed} 项暂不可用` : ""}
+          {t.data} ✓ {planets.ready} / {planets.total}
+          {planets.failed ? ` · ${planets.failed} ${t.failed}` : ""}
         </p>
       )}
       <button className="loading-cancel" onClick={onCancel}>
-        取消加载
+        {t.cancel}
       </button>
     </div>
   );

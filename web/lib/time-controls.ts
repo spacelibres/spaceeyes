@@ -67,11 +67,28 @@ export function adjacentRate(rate: number, direction: -1 | 1): number {
     return TIME_RATES.find((value) => value > rate) ?? TIME_RATES[100];
   return TIME_RATES.findLast((value) => value < rate) ?? TIME_RATES[0];
 }
-export function formatRate(rate: number): string {
+const durationUnits = {
+  yr: "year",
+  mth: "month",
+  wk: "week",
+  day: "day",
+  hr: "hour",
+  min: "minute",
+  sec: "second",
+};
+export function formatRate(rate: number, locale?: string): string {
   finite(rate);
   if (rate === 0) return "paused";
   if (rate === 1) return "real rate";
   const [name, seconds] = unit(rate);
+  if (locale) {
+    const label = new Intl.NumberFormat(locale, {
+      style: "unit",
+      unit: durationUnits[name],
+      unitDisplay: "short",
+    }).format(roundSigned(rate / seconds));
+    return label + "/s";
+  }
   return `${roundSigned(rate / seconds)} ${name}/s`;
 }
 export function isLive(

@@ -4,12 +4,16 @@ export function timeKnob(index: number): { x: number; y: number } {
   const x = Math.max(0, Math.min(100, index)) / 100;
   return { x, y: 37.5 * (1 - 0.95 * Math.pow(2 * Math.abs(x - 0.5), 3.2)) };
 }
-export function observationClock(utc: string): { date: string; time: string } {
+export function observationClock(
+  utc: string,
+  language = "zh-CN",
+): { date: string; time: string } {
   const date = new Date(utc);
   if (!Number.isFinite(date.getTime()))
-    return { date: "等待仿真时间", time: "—" };
+    return { date: language === "zh-CN" ? "等待仿真时间" : "—", time: "—" };
   return {
-    date: new Intl.DateTimeFormat("zh-CN", {
+    date: new Intl.DateTimeFormat(language, {
+      calendar: "gregory",
       timeZone: "UTC",
       year: "numeric",
       month: "2-digit",

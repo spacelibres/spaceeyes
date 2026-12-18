@@ -1,4 +1,5 @@
 "use client";
+import { useCopy } from "./preferences";
 import {
   useEffect,
   useId,
@@ -70,7 +71,11 @@ export default function ObservationTimeline(p: {
     p.onRate(String(rate));
   };
   const knob = timeKnob(draft);
-  const clock = observationClock(p.utc);
+  const { language, t } = useCopy();
+  const clock = observationClock(p.utc, language);
+  const rate = editing ? TIME_RATES[draft] : p.rate;
+  const speed =
+    rate === 1 ? t.real : rate === 0 ? t.paused : formatRate(rate, language);
   const gradient = useId().replaceAll(":", "");
   const style = {
     "--knob-x": `${knob.x * 100}%`,
@@ -81,38 +86,36 @@ export default function ObservationTimeline(p: {
   return (
     <section
       className={`nasa-timeline ${p.live ? "is-live" : ""} ${p.playing ? "" : "is-paused"}`}
-      aria-label="统一时间控制"
+      aria-label={t.date}
       hidden={!p.active}
     >
       <button
         className="timeline-now"
         onClick={p.onNow}
         disabled={!p.active}
-        aria-label="当前时间"
-        title="跳转到当前时间"
+        aria-label={t.now}
+        title={t.now}
       >
-        <span aria-hidden="true">●</span> {p.live ? "LIVE" : "当前时间"}
+        <span aria-hidden="true">●</span> {p.live ? t.live : t.now}
       </button>
-      <div className="timeline-instrument">
+      <div className="timeline-instrument" dir="ltr">
         <div className="timeline-readout">
           <button
             className="timeline-date"
             data-panel="time"
-            aria-label="日期与跳转"
+            aria-label={t.date}
             aria-expanded={p.dateOpen}
             aria-controls="time-panel"
             onClick={p.onDate}
           >
             <time dateTime={p.utc || undefined}>{clock.date}</time>
           </button>
-          <output className="timeline-rate" aria-live="off">
-            {p.playing
-              ? formatRate(editing ? TIME_RATES[draft] : p.rate).toUpperCase()
-              : "已暂停"}
+          <output dir="auto" className="timeline-rate" aria-live="off">
+            {p.playing ? speed : t.paused}
           </output>
           <button
             className="timeline-clock"
-            aria-label="编辑UTC时间"
+            aria-label={t.date + " UTC"}
             aria-expanded={p.dateOpen}
             aria-controls="time-panel"
             onClick={p.onDate}
@@ -123,16 +126,16 @@ export default function ObservationTimeline(p: {
         </div>
         <div className="timeline-playback">
           <button
-            aria-label="降低播放倍率"
-            title="降低播放倍率"
+            aria-label={t.slower}
+            title={t.slower}
             disabled={disabled || p.rate <= TIME_RATES[0]}
             onClick={() => setRate(adjacentRate(p.rate, -1))}
           >
             ◀◀
           </button>
           <button
-            aria-label={p.playing ? "暂停" : "播放"}
-            title={p.playing ? "暂停" : "播放"}
+            aria-label={p.playing ? t.pause : t.play}
+            title={p.playing ? t.pause : t.play}
             disabled={!p.active || (p.busy && !p.playing)}
             onClick={() => {
               dispatcher.current?.cancel();
@@ -143,8 +146,8 @@ export default function ObservationTimeline(p: {
             {p.playing ? "Ⅱ" : "▶"}
           </button>
           <button
-            aria-label="提高播放倍率"
-            title="提高播放倍率"
+            aria-label={t.faster}
+            title={t.faster}
             disabled={disabled || p.rate >= TIME_RATES[100]}
             onClick={() => setRate(adjacentRate(p.rate, 1))}
           >
@@ -172,8 +175,8 @@ export default function ObservationTimeline(p: {
           </svg>
           <input
             className="timeline-rate-input"
-            aria-label="播放速率"
-            aria-valuetext={formatRate(editing ? TIME_RATES[draft] : p.rate)}
+            aria-label={t.speed}
+            aria-valuetext={speed}
             type="range"
             min="0"
             max="100"
@@ -199,8 +202,8 @@ export default function ObservationTimeline(p: {
           <span className="timeline-knob" aria-hidden="true" />
           <button
             className="timeline-realtime"
-            aria-label="恢复实时倍率"
-            title="恢复1倍速（不改变日期）"
+            aria-label={t.real}
+            title={t.real + " 1×"}
             hidden={draft >= 47 && draft <= 53}
             disabled={disabled}
             onClick={() => setRate(1)}

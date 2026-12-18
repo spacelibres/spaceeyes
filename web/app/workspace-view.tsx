@@ -1,4 +1,5 @@
 "use client";
+import { useCopy, PreferencesMenu } from "./preferences";
 import { CatalogProjection } from "../lib/catalog-projection";
 import {
   useEffect,
@@ -121,6 +122,7 @@ export type WorkspaceViewProps = {
   onTrails: () => void;
 };
 export default function WorkspaceView(p: WorkspaceViewProps) {
+  const { t } = useCopy();
   const workbenchEnabled = p.showWorkbenchControls === true;
   const [sharing, setSharing] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
@@ -422,6 +424,7 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
             </button>
           </div>
         )}
+        <PreferencesMenu />
       </header>
       {workbenchEnabled && sharing && (
         <section className="share-panel" aria-label="分享场景">
@@ -521,11 +524,13 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
             {!matches.length && <p>没有匹配对象。尝试太阳、地球或月球。</p>}
           </aside>
         )}
-        <section className="viewport" aria-label="Bevy太阳系三维画布">
+        <section className="viewport" aria-label={t.system}>
           <canvas
             id="spaceeyes-canvas"
             tabIndex={0}
-            aria-label="三维场景：方向键环绕，加减缩放，Home近景，空格播放"
+            aria-label={
+              t.renderer + " · ↑ ↓ ← → · + − · Home · Space " + t.play
+            }
             onKeyDown={(event) => {
               if (!p.active || p.busy) return;
               const orbit: Record<string, [number, number]> = {
@@ -657,8 +662,8 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
               </div>
             ) : p.error || /取消|释放/.test(p.phase) ? (
               <div className="viewport-empty">
-                <h2>{p.error ? "场景加载失败" : "加载已取消"}</h2>
-                <button onClick={p.onStart}>重新加载</button>
+                <h2>{p.error ? t.failed : t.cancelled}</h2>
+                <button onClick={p.onStart}>{t.retry}</button>
               </div>
             ) : null)}
           {workbenchEnabled && (
@@ -1190,14 +1195,14 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
         >
           <button
             className="close-panel"
-            aria-label="关闭日期跳转"
+            aria-label={t.close}
             onClick={closePanel}
           >
             ×
           </button>
-          <h2>日期与跳转</h2>
+          <h2>{t.date}</h2>
           <label>
-            UTC日期
+            {t.date} · UTC
             <input
               type="datetime-local"
               value={p.utcJump}
@@ -1205,7 +1210,7 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
             />
           </label>
           <button disabled={!p.active || p.busy} onClick={p.onUtcJump}>
-            跳转日期
+            {t.go}
           </button>
         </div>
       </ObservationTimeline>

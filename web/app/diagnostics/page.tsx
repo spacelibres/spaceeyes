@@ -1,10 +1,16 @@
+"use client";
+import { PreferencesMenu, useCopy } from "../preferences";
 import DynInspector from "../dyn-inspector";
 export default function Diagnostics() {
+  const { t } = useCopy();
   return (
     <main>
-      <a href="/">← 返回太阳系工作区</a>
-      <h1>DYN 数据诊断</h1>
-      <p>用于检查数据格式与来源；此页不代表三维场景验收。</p>
+      <header>
+        <a href="/">← {t.system}</a>
+        <PreferencesMenu />
+      </header>
+      <h1>DYN · {t.check}</h1>
+      <p>{t.warning}</p>
       <DynInspector />
     </main>
   );

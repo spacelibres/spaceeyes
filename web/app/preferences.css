@@ -1,0 +1,148 @@
+.appearance {
+  pointer-events: auto;
+}
+.appearance button.appearance-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font:
+    600 13px Arial,
+    sans-serif;
+  border-radius: 22px;
+  padding: 9px 13px;
+  margin: 0;
+  background: color-mix(in srgb, var(--deep) 80%, transparent);
+  color: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 35%, transparent);
+}
+.appearance-toggle::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--primaryOnDark);
+  box-shadow: 0 0 8px var(--primaryOnDark);
+}
+.appearance .appearance-toggle:hover {
+  border-color: var(--primaryOnDark);
+}
+#appearance-panel {
+  position: fixed;
+  inset: 64px 16px auto auto;
+  margin: 0;
+  background: var(--deep);
+  color: var(--surface);
+  border: 1px solid var(--muted);
+  border-radius: 16px;
+  padding: 20px;
+  width: min(332px, calc(100vw - 32px));
+  max-height: calc(100dvh - 80px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font:
+    14px/1.45 Arial,
+    sans-serif;
+  box-shadow: 0 16px 48px #0007;
+}
+#appearance-panel .appearance-close {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  font-size: 22px;
+  padding: 4px 10px;
+  margin: 0;
+  color: inherit;
+  border: none;
+  background: none;
+}
+#appearance-panel select {
+  display: block;
+  margin: 12px 0 20px;
+  width: 100%;
+  background: var(--card);
+  color: var(--ink);
+}
+#appearance-panel fieldset {
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+}
+#appearance-panel legend,
+#appearance-panel > label {
+  font-weight: 700;
+  padding: 0;
+  margin-bottom: 8px;
+}
+#appearance-panel fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  padding: 10px 8px;
+  border-radius: 8px;
+}
+#appearance-panel fieldset label:hover {
+  background: color-mix(in srgb, var(--surface) 8%, transparent);
+}
+#appearance-panel label:has(:checked) {
+  background: color-mix(in srgb, var(--primaryOnDark) 20%, var(--deep));
+}
+#appearance-panel input {
+  order: 1;
+  margin: 0;
+  margin-inline-start: auto;
+  accent-color: var(--primaryOnDark);
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+#appearance-panel fieldset span {
+  width: 44px;
+  height: 18px;
+  flex: none;
+  border-radius: 10px;
+}
+.immersive > header {
+  direction: ltr;
+}
+.immersive .nasa-timeline {
+  --time-glow: color-mix(in srgb, var(--primaryOnDark) 35%, var(--surface));
+}
+.immersive .nasa-timeline.is-live {
+  --time-glow: color-mix(in srgb, var(--primaryOnDark) 65%, var(--surface));
+}
+.loading-stages li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .appearance button.appearance-toggle {
+    padding: 9px;
+  }
+  .appearance-toggle span {
+    display: none;
+  }
+  .timeline-rate {
+    white-space: normal;
+    line-height: 1.1;
+  }
+  .immersive .nasa-timeline .timeline-date {
+    font-size: 11px;
+  }
+}
+@media (max-height: 480px) {
+  .immersive .scene-loading {
+    padding: 64px 16px 16px;
+    overflow: auto;
+    justify-content: safe center;
+  }
+}
+
+@media (min-width: 761px) {
+  #appearance-panel {
+    top: 80px;
+    right: 24px;
+    max-height: calc(100dvh - 96px);
+  }
+}

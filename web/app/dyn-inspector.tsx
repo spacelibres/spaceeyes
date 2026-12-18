@@ -1,4 +1,5 @@
 "use client";
+import { useCopy } from "./preferences";
 import { useEffect, useRef, useState } from "react";
 import { ResourceClient } from "../../platform/resource-client.ts";
 import { decodeDyn } from "../../platform/dyn-decoder.ts";
@@ -8,7 +9,11 @@ export default function DynInspector() {
     controller: AbortController;
     client: ResourceClient;
   } | null>(null);
-  const [result, setResult] = useState("尚未请求真实DYN"),
+  const { t } = useCopy();
+  const [result, setResult] = useState({
+      status: "check" as "check" | "loading" | "failed" | "cancelled" | "done",
+      text: "",
+    }),
     [busy, setBusy] = useState(false);
   function cancel() {
     session.current?.controller.abort();
@@ -37,32 +42,33 @@ export default function DynInspector() {
     };
     session.current = current;
     setBusy(true);
-    setResult("按需获取固定NASA端点并验证散列…");
+    setResult({ status: "loading", text: "NASA DYN · SHA-256…" });
     try {
       const bytes = await current.client.read(id, current.controller.signal);
       const decoded = decodeDyn(bytes);
       if (session.current !== current) return;
-      setResult(
-        `类型 ${decoded.type} / ${decoded.kind} · 版本 ${decoded.version} · 数量 ${decoded.kind === "index" ? decoded.segments.length : decoded.records.length}\n原始ET覆盖 ${decoded.coverage.start} 至 ${decoded.coverage.end}\n来源 ${dynCatalog[id].source}\n仅解析，参考系与科学求值未验收。未向Rust发布，不将ET当作TDB或ICRF。`,
-      );
+      setResult({
+        status: "done",
+        text: `DYN ${decoded.type} / ${decoded.kind} · v${decoded.version} · N = ${decoded.kind === "index" ? decoded.segments.length : decoded.records.length}\nET ${decoded.coverage.start} … ${decoded.coverage.end}\n${dynCatalog[id].source}`,
+      });
     } catch (error) {
       if (session.current === current)
-        setResult(`获取/解析失败：${String(error)}`);
+        setResult({ status: "failed", text: String(error) });
     } finally {
       if (session.current === current) setBusy(false);
     }
   }
   return (
     <section className="timeline">
-      <h2>真实DYN结构检查</h2>
-      <p>独立按需检查，不替代上方合成场景，不表示真实轨道已接通。</p>
+      <h2>NASA DYN</h2>
+
       {Object.keys(dynCatalog).map((id) => (
         <button
           key={id}
           disabled={busy}
           onClick={() => void inspect(id as DynId)}
         >
-          检查真实DYN · {id}
+          {t.check} DYN · {id}
         </button>
       ))}
       <button
@@ -70,16 +76,21 @@ export default function DynInspector() {
         onClick={() => {
           cancel();
           setBusy(false);
-          setResult("已取消真实DYN请求");
+          setResult({ status: "cancelled", text: "" });
         }}
       >
-        取消请求
+        {t.cancel}
       </button>
       <pre
         style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
         role="status"
       >
-        {result}
+        {result.status === "done"
+          ? "✓"
+          : result.status === "loading"
+            ? t.progress
+            : t[result.status]}{" "}
+        <bdi dir="ltr">{result.text}</bdi>
       </pre>
     </section>
   );
