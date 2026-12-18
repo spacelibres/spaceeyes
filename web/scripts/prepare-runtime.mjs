@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import { brotliCompressSync, brotliDecompressSync, constants, gzipSync, gunzipSync } from 'node:zlib';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 // The label font is a server resource, never a payload inside the executable.
 const fontSource = new URL('../resources/fonts/FiraMono-subset.ttf', import.meta.url);
 const font = await readFile(fontSource);
@@ -19,6 +20,13 @@ await mkdir(output, { recursive: true });
 for (const file of ['spaceeyes_core.js', 'spaceeyes_core_bg.wasm']) {
   await copyFile(new URL(`../../core/pkg-web/${file}`, import.meta.url), new URL(file, output));
 }
+// Generate static transfer variants once per release, never per client.
+const br = brotliCompressSync(wasm, {params: {[constants.BROTLI_PARAM_QUALITY]: 7}});
+const gz = gzipSync(wasm, {level: 6});
+if (!brotliDecompressSync(br).equals(wasm) || !gunzipSync(gz).equals(wasm))
+  throw Error('WASM transfer variant mismatch');
+await writeFile(new URL('spaceeyes_core_bg.wasm.br', output), br);
+await writeFile(new URL('spaceeyes_core_bg.wasm.gz', output), gz);
 console.log('Prepared renderer WASM runtime; external font verified absent from WASM, surfaces load on selection.');
 await copyFile(new URL('../resources/shaders/starfield.wgsl', import.meta.url), new URL('starfield.wgsl', shaders));
 await copyFile(new URL('../resources/shaders/galaxy.wgsl', import.meta.url), new URL('galaxy.wgsl', shaders));

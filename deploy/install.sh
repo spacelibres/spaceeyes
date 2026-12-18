@@ -32,6 +32,13 @@ if ! grep -q '^# BEGIN SPACEEYES MANAGED SITE$' /etc/caddy/Caddyfile; then
 
 # BEGIN SPACEEYES MANAGED SITE
 www.spaceeyes.cn {
+    handle /wasm/spaceeyes_core_bg.wasm {
+        root * /opt/spaceeyes/current/web/public
+        header Cache-Control "public, max-age=0, must-revalidate"
+        file_server {
+            precompressed br gzip
+        }
+    }
     handle_path /_spaceeyes/* {
         reverse_proxy 127.0.0.1:9876
     }

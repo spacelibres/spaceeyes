@@ -94,7 +94,15 @@ pub(crate) fn rgba_pixel(image: &Image, x: u32, y: u32) -> Result<[u8; 4], Strin
         .map(|c| c.to_srgba().to_u8_array())
         .map_err(|e| format!("{e:?}"))
 }
+// Rows are generated lazily under the same time budget as the texture.
+// Only the two shared NASA face sizes qualify. Drop both maps when the batch drains.
+#[derive(Default)]
+pub(crate) struct ProjectionRows {
+    small: Vec<u32>,
+    large: Vec<u32>,
+}
 fn convert_rows(
+    projection: &mut ProjectionRows,
     faces: [&Image; 6],
     data: &mut Vec<u8>,
     next_row: &mut u32,
@@ -105,19 +113,55 @@ fn convert_rows(
     if data.is_empty() {
         data.reserve_exact((width * height * 4) as usize);
     }
-    let longitude: Vec<_> = (0..width)
-        .map(|x| {
-            let lon = (x as f32 + 0.5) / width as f32 * std::f32::consts::TAU;
-            (lon.cos(), lon.sin())
-        })
-        .collect();
+    static LONGITUDE: std::sync::LazyLock<Vec<(f32, f32)>> = std::sync::LazyLock::new(|| {
+        (0..2048u32)
+            .map(|x| {
+                let lon = (x as f32 + 0.5) / 2048.0 * std::f32::consts::TAU;
+                (lon.cos(), lon.sin())
+            })
+            .collect()
+    });
+    let side = faces[0].width();
+    let mut table = if matches!(side, 256 | 512)
+        && faces.iter().all(|img| {
+            img.size() == UVec2::splat(side)
+                && img.texture_descriptor.format == TextureFormat::Rgba8UnormSrgb
+                && img
+                    .data
+                    .as_ref()
+                    .is_some_and(|d| d.len() == (side * side * 4) as usize)
+        }) {
+        let map = if side == 256 {
+            &mut projection.small
+        } else {
+            &mut projection.large
+        };
+        if map.is_empty() {
+            map.reserve_exact((width * height) as usize);
+        }
+        Some(map)
+    } else {
+        None
+    };
     let end = next_row.saturating_add(rows).min(height);
     for y in *next_row..end {
+        let start = (y * width) as usize;
+        if let Some(map) = table.as_deref()
+            && let Some(row) = map.get(start..start + width as usize)
+        {
+            for &packed in row {
+                let face = (packed >> 24) as usize;
+                let offset = (packed & 0xffffff) as usize;
+                let src = faces[face].data.as_ref().unwrap();
+                data.extend_from_slice(&src[offset..offset + 4]);
+            }
+            continue;
+        }
         let lat =
             std::f32::consts::FRAC_PI_2 - (y as f32 + 0.5) / height as f32 * std::f32::consts::PI;
         let lat_cos = lat.cos();
         let lat_sin = lat.sin();
-        for &(lon_cos, lon_sin) in &longitude {
+        for &(lon_cos, lon_sin) in LONGITUDE.iter() {
             // Bevy UV Sphere produces z-up vertices; invert display x,z,-y basis.
             let display = Vec3::new(lat_cos * lon_cos, lat_cos * lon_sin, lat_sin);
             let (face, u, v) = face_uv(Vec3::new(display.x, -display.z, display.y));
@@ -129,6 +173,11 @@ fn convert_rows(
             // SpheroidLODComponent.js:371-372 writes UV=(column, 1-row).
             let px = (u.clamp(0.0, 1.0) * (size.x - 1) as f32).round() as u32;
             let py = ((1.0 - v.clamp(0.0, 1.0)) * (size.y - 1) as f32).round() as u32;
+            if let Some(map) = table.as_deref_mut()
+                && map.len() == data.len() / 4
+            {
+                map.push(((face as u32) << 24) | ((py * side + px) * 4));
+            }
             let c = rgba_pixel(image, px, py)?;
             data.extend_from_slice(&c);
         }
@@ -151,27 +200,27 @@ fn convert_rows(
 }
 
 // Retain the exact conversion and resolution, but use available frame time to
-// finish up to four strips. A slow device can stop after the first strip.
+// reuse projected rows. Stop at a strip boundary even on slow devices.
 fn convert_budgeted(
+    projection: &mut ProjectionRows,
     faces: [&Image; 6],
     data: &mut Vec<u8>,
     next_row: &mut u32,
     mut within_budget: impl FnMut() -> bool,
 ) -> Result<Option<Image>, String> {
-    for _ in 0..4 {
-        let image = convert_rows(faces, data, next_row, 16)?;
+    loop {
+        let image = convert_rows(projection, faces, data, next_row, 16)?;
         if image.is_some() || !within_budget() {
             return Ok(image);
         }
     }
-    Ok(None)
 }
 pub(crate) fn resolve_faces(
     mut commands: Commands,
     store: Res<CoreStore>,
     server: Res<AssetServer>,
     mut images: ResMut<Assets<Image>>,
-    mut cache: ResMut<FaceCache>,
+    (mut cache, mut projection): (ResMut<FaceCache>, Local<ProjectionRows>),
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut roots: Query<(Entity, &mut PendingFaces, &mut Visibility)>,
 ) {
@@ -180,6 +229,10 @@ pub(crate) fn resolve_faces(
     };
     if core.object_ids().next().is_none() {
         cache.clear();
+    }
+    if roots.is_empty() {
+        *projection = ProjectionRows::default();
+        return;
     }
     let mut converted_this_frame = false;
     let mut order: Vec<_> = roots
@@ -266,6 +319,7 @@ pub(crate) fn resolve_faces(
         } = &mut *pending;
         let started = bevy::platform::time::Instant::now();
         match convert_budgeted(
+            &mut projection,
             [
                 loaded[0], loaded[1], loaded[2], loaded[3], loaded[4], loaded[5],
             ],
@@ -311,20 +365,28 @@ mod tests {
         let faces = [&source; 6];
         let mut pixels = Vec::new();
         let mut row = 0;
+        let mut projection = ProjectionRows::default();
         assert!(
-            convert_budgeted(faces, &mut pixels, &mut row, || false)
+            convert_budgeted(&mut projection, faces, &mut pixels, &mut row, || false)
                 .unwrap()
                 .is_none()
         );
         assert_eq!(row, 16);
         assert!(
-            convert_budgeted(faces, &mut pixels, &mut row, || true)
-                .unwrap()
-                .is_none()
+            convert_budgeted(&mut projection, faces, &mut pixels, &mut row, {
+                let mut strips = 0;
+                move || {
+                    strips += 1;
+                    strips < 4
+                }
+            })
+            .unwrap()
+            .is_none()
         );
         assert_eq!(row, 80);
         while row < 1024 {
-            let _ = convert_budgeted(faces, &mut pixels, &mut row, || true).unwrap();
+            let _ =
+                convert_budgeted(&mut projection, faces, &mut pixels, &mut row, || true).unwrap();
         }
         assert!(
             pixels.is_empty(),
@@ -366,32 +428,89 @@ mod batching_tests {
         let faces = [&source; 6];
         let mut expected_pixels = Vec::new();
         let mut expected_row = 0;
-        let expected = convert_rows(faces, &mut expected_pixels, &mut expected_row, 1024)
-            .unwrap()
-            .unwrap();
+        let expected = convert_rows(
+            &mut ProjectionRows::default(),
+            faces,
+            &mut expected_pixels,
+            &mut expected_row,
+            1024,
+        )
+        .unwrap()
+        .unwrap();
         let mut pixels = Vec::new();
         let mut row = 0;
         assert!(
-            convert_rows(faces, &mut pixels, &mut row, 64)
-                .unwrap()
-                .is_none()
+            convert_rows(
+                &mut ProjectionRows::default(),
+                faces,
+                &mut pixels,
+                &mut row,
+                64
+            )
+            .unwrap()
+            .is_none()
         );
         assert_eq!(row, 64);
         assert_eq!(pixels.len(), 64 * 2048 * 4);
         while row < 960 {
             assert!(
-                convert_rows(faces, &mut pixels, &mut row, 64)
-                    .unwrap()
-                    .is_none()
+                convert_rows(
+                    &mut ProjectionRows::default(),
+                    faces,
+                    &mut pixels,
+                    &mut row,
+                    64
+                )
+                .unwrap()
+                .is_none()
             );
         }
-        let actual = convert_rows(faces, &mut pixels, &mut row, 64)
-            .unwrap()
-            .unwrap();
+        let actual = convert_rows(
+            &mut ProjectionRows::default(),
+            faces,
+            &mut pixels,
+            &mut row,
+            64,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(row, 1024);
         assert!(pixels.is_empty());
         assert_eq!(actual.data, expected.data);
         assert_eq!(actual.asset_usage, RenderAssetUsages::RENDER_WORLD);
+    }
+    #[test]
+    fn projection_reuse_matches_fresh_conversion_for_each_source() {
+        let mut maps = ProjectionRows::default();
+        for side in [256, 512] {
+            let mut faces: [Image; 6] = std::array::from_fn(|i| {
+                Image::new(
+                    Extent3d {
+                        width: side,
+                        height: side,
+                        depth_or_array_layers: 1,
+                    },
+                    TextureDimension::D2,
+                    (0..side * side * 4)
+                        .map(|j| (j ^ (j >> 9) ^ i as u32) as u8)
+                        .collect(),
+                    TextureFormat::Rgba8UnormSrgb,
+                    RenderAssetUsages::default(),
+                )
+            });
+            let convert = |maps: &mut ProjectionRows, faces: &[Image; 6]| {
+                convert_rows(maps, faces.each_ref(), &mut Vec::new(), &mut 0, 1024)
+                    .unwrap()
+                    .unwrap()
+                    .data
+            };
+            let _ = convert(&mut maps, &faces);
+            faces.reverse();
+            assert_eq!(
+                convert(&mut maps, &faces),
+                convert(&mut ProjectionRows::default(), &faces)
+            );
+        }
     }
     #[test]
     fn rgba_source_fast_path_preserves_exact_bytes() {
