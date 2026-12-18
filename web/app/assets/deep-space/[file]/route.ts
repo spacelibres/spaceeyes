@@ -1,5 +1,6 @@
 import { galaxyService } from "../../../../lib/galaxy-server.ts";
 import { readGalaxyHdr } from "../../../../lib/galaxy-hdr-server.ts";
+import { hdrResponse } from "../../../../lib/hdr-response.ts";
 export const runtime = "nodejs";
 export async function GET(
   request: Request,
@@ -8,14 +9,7 @@ export async function GET(
   const { file } = await context.params;
   if (file.endsWith(".sehdr")) {
     try {
-      const a = await readGalaxyHdr(file);
-      return new Response(new Uint8Array(a.bytes), {
-        headers: {
-          "Content-Type": "application/octet-stream",
-          ETag: `"${a.sha256}"`,
-          "Cache-Control": "public, max-age=3600",
-        },
-      });
+      return await hdrResponse(request, await readGalaxyHdr(file));
     } catch {
       return Response.json(
         { error: "Unknown or unavailable HDR resource" },

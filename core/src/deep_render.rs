@@ -103,11 +103,28 @@ fn tile_visible(x: u32, y: u32, w: u32, h: u32, rotation: Quat, fov: f32, aspect
     let lon = (0.5 - u) * std::f32::consts::TAU;
     let lat = (0.5 - v) * std::f32::consts::PI;
     let d = Vec3::new(lat.cos() * lon.cos(), lat.sin(), -lat.cos() * lon.sin());
-    let radius =
-        (256.0 / w as f32 * std::f32::consts::TAU + 256.0 / h as f32 * std::f32::consts::PI) * 0.5;
-    let half = ((fov * 0.5).tan() * (1.0 + aspect * aspect).sqrt()).atan();
-    (rotation * Vec3::NEG_Z).dot(d) >= (half + radius).min(std::f32::consts::PI).cos()
+    // The entire patch lies in this angular cap. Bound each side of the
+    // rectangular frustum separately instead of fetching its enclosing circle.
+    let half_lon = 256u32.min(w - x * 256) as f32 * std::f32::consts::PI / w as f32;
+    let half_lat = 256u32.min(h - y * 256) as f32 * std::f32::consts::FRAC_PI_2 / h as f32;
+    if half_lon >= std::f32::consts::FRAC_PI_2 {
+        return true;
+    }
+    // cos(distance) = cos(delta_lat) - cos(lat) cos(lat') (1 - cos(delta_lon)).
+    let near_equator = (lat.abs() - half_lat).max(0.);
+    let min_cos = half_lat.cos() - lat.cos() * near_equator.cos() * (1. - half_lon.cos());
+    if min_cos <= 0. {
+        return true;
+    }
+    let margin = (1. - min_cos * min_cos).max(0.).sqrt() + 1e-5;
+    let local = rotation.inverse() * d;
+    let ty = (0.5 * fov).tan();
+    let tx = ty * aspect;
+    local.x.abs() + local.z * tx <= margin * (1. + tx * tx).sqrt()
+        && local.y.abs() + local.z * ty <= margin * (1. + ty * ty).sqrt()
 }
+
+const TILE_DOWNLOADS: usize = 3;
 // Bevy injects independent ECS resources and queries into this system.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_environment(
@@ -120,8 +137,17 @@ pub(crate) fn sync_environment(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<GalaxyMaterial>>,
     mut existing: Query<(Entity, &GalaxyLayer, &mut Visibility)>,
+    mut pending: Local<Vec<Handle<Image>>>,
 ) {
     let Ok(mut core) = store.0.lock() else { return };
+    // Keep in-flight requests counted across camera changes, even if their
+    // meshes have already gone away. Completed and failed loads free slots.
+    pending.retain(|image| {
+        matches!(
+            server.load_state(image.id()),
+            bevy::asset::LoadState::Loading | bevy::asset::LoadState::NotLoaded
+        )
+    });
     let environment = core.environment.clone();
     let Some(env) = environment else {
         for (e, l, _) in &mut existing {
@@ -338,7 +364,11 @@ pub(crate) fn sync_environment(
             );
         }
     }
-    for (id, tile, sampling, _) in &wanted {
+    for (id, tile, sampling, level) in &wanted {
+        // The complete base layer never waits behind detail requests.
+        if *level > 0 && pending.len() >= TILE_DOWNLOADS {
+            break;
+        }
         if existing
             .iter()
             .any(|(_, l, _)| l.key == *id && l.revision == env.revision)
@@ -349,6 +379,9 @@ pub(crate) fn sync_environment(
             continue;
         };
         let image = server.load::<Image>(asset.path.clone());
+        if *level > 0 && !pending.contains(&image) {
+            pending.push(image.clone());
+        }
         let mesh = meshes.add(tile_mesh(*tile));
         let material = materials.add(GalaxyMaterial {
             image: image.clone(),
@@ -553,6 +586,32 @@ mod tests {
         let lod = app.world().resource::<crate::deep_lod::DeepSpaceLod>();
         assert_eq!(lod.exposure, 0.);
         assert_eq!(lod.black, 0.);
+    }
+    #[test]
+    fn detail_culling_keeps_every_visible_sample_including_poles_and_seam() {
+        for pitch in [0., 0.8, 1.56, -1.56] {
+            for aspect in [0.55, 1., 1.78, 3.] {
+                let rotation = Quat::from_euler(EulerRot::YXZ, 1.57, pitch, 0.37);
+                let fov = 45f32.to_radians();
+                for j in -12..=12 {
+                    for i in -20..=20 {
+                        let t = (fov * 0.5).tan();
+                        let d = rotation
+                            * Vec3::new(t * aspect * i as f32 / 20., t * j as f32 / 12., -1.)
+                                .normalize();
+                        let u = 0.5 - (-d.z).atan2(d.x) / std::f32::consts::TAU;
+                        let v = 0.5 - d.y.clamp(-1., 1.).asin() / std::f32::consts::PI;
+                        for level in 2..=6 {
+                            let w = 128u32 << level;
+                            let h = w / 2;
+                            let x = ((u * w as f32) as u32).min(w - 1) / 256;
+                            let y = ((v * h as f32) as u32).min(h - 1) / 256;
+                            assert!(tile_visible(x, y, w, h, rotation, fov, aspect));
+                        }
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn tile_visibility_culls_opposite_hemisphere_and_handles_poles() {

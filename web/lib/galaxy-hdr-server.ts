@@ -1,4 +1,4 @@
-import { open } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { createHash } from "node:crypto";
 export type HdrAsset = {
@@ -138,6 +138,30 @@ export function validateGalaxyManifest(value: unknown): GalaxyManifest {
   );
   return m;
 }
+// The immutable grid is replaced atomically by the preparation tool.
+// Reuse the validated lookup across concurrent requests and recheck file identity.
+let cached: { key: string; index: Promise<Map<string, HdrAsset>> } | undefined;
+async function index() {
+  const path = join(directory(), "manifest.json");
+  const info = await stat(path, { bigint: true });
+  const key = [path, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+  if (cached?.key === key) return cached.index;
+  const pending = readGalaxyManifest().then(
+    (m) =>
+      new Map(
+        [...m.levels.flatMap((l) => l.tiles), m.diffuse, m.specular].map(
+          (a) => [a.path, a],
+        ),
+      ),
+  );
+  cached = { key, index: pending };
+  try {
+    return await pending;
+  } catch (error) {
+    if (cached?.index === pending) cached = undefined;
+    throw error;
+  }
+}
 export async function readGalaxyManifest(): Promise<GalaxyManifest> {
   return validateGalaxyManifest(
     JSON.parse(
@@ -150,10 +174,7 @@ export async function readGalaxyManifest(): Promise<GalaxyManifest> {
 export async function readGalaxyHdr(file: string) {
   if (!/^galaxy-(?:l[0-6]-\d+-\d+|diffuse|specular)\.sehdr$/.test(file))
     throw Error("Unknown HDR asset");
-  const m = await readGalaxyManifest();
-  const a = [...m.levels.flatMap((l) => l.tiles), m.diffuse, m.specular].find(
-    (a) => a.path === `deep-space/${file}`,
-  );
+  const a = (await index()).get(`deep-space/${file}`);
   if (!a || a.bytes > 8 * 1024 * 1024) throw Error("Unknown HDR asset");
   const bytes = await bounded(join(directory(), file), a.bytes);
   if (

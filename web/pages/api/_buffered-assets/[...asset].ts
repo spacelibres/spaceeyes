@@ -19,7 +19,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const close = () => { if (!res.writableFinished) controller.abort(); };
   res.once("close", close);
   try {
-    const request = new Request("http://localhost/", { signal: controller.signal });
+    const request = new Request("http://localhost/", {
+      signal: controller.signal,
+      headers: {
+        "accept-encoding": req.headers["accept-encoding"] ?? "",
+        "if-none-match": req.headers["if-none-match"] ?? "",
+      },
+    });
     let response: Response;
     if (path[0] === "planets" && path.length === 3)
       response = await planet(request, { params: Promise.resolve({ body: path[1], file: path[2] }) });

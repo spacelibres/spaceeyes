@@ -1830,7 +1830,6 @@ export async function createWorkspace(
       assertLive();
     }
     reportStartup("data");
-    if (options.backgroundGalaxy !== false) runtime.galaxy(true);
     emit();
     void stars.setLod(0);
     if (options.backgroundStars !== false)
@@ -1853,6 +1852,8 @@ export async function createWorkspace(
       await runtime.now();
       assertLive();
     }
+    // Let the initial ephemeris and time sync finish before streaming HDR tiles.
+    if (options.backgroundGalaxy !== false) runtime.galaxy(true);
     const preparedPhase=state.phase;
     state.phase="准备 GPU 着色器与首帧画面";
     emit();
