@@ -7,6 +7,11 @@
     mesh_view_bindings as view_bindings,
 }
 
+struct IncidentLight {
+    direction: vec4<f32>,
+    radiometry: vec4<f32>,
+}
+
 fn lighting_input(p: PbrInput) -> lighting::LightingInput {
     var input: lighting::LightingInput;
     let nv = max(dot(p.N, p.V), 0.0001);
@@ -38,14 +43,17 @@ fn lighting_input(p: PbrInput) -> lighting::LightingInput {
     return input;
 }
 
-fn solar_direct(input: lighting::LightingInput, L: vec3<f32>) -> vec3<f32> {
+fn solar_direct(input: lighting::LightingInput, L: vec3<f32>, disk_variance: f32) -> vec3<f32> {
     var i = input;
     var derived = lighting::derive_lighting_input(i.layers[0].N, i.V, L);
     let diffuse = i.diffuse_color * lighting::Fd_Burley(&i, &derived);
+// Approximate finite-source broadening in half-vector space for direct reflection only.
+    let alpha = i.layers[0].roughness;
+    let width = min(1.0, sqrt(alpha * alpha + disk_variance));
 #ifdef STANDARD_MATERIAL_ANISOTROPY
-    let specular = lighting::specular_anisotropy(&i, &derived, L, i.layers[0].roughness, 1.0);
+    let specular = lighting::specular_anisotropy(&i, &derived, L, width, 1.0);
 #else
-    let specular = lighting::specular(&i, &derived, i.layers[0].roughness, 1.0);
+    let specular = lighting::specular(&i, &derived, width, 1.0);
 #endif
 #ifdef STANDARD_MATERIAL_CLEARCOAT
     var cc = lighting::derive_lighting_input(i.layers[1].N, i.V, L);
@@ -57,15 +65,17 @@ fn solar_direct(input: lighting::LightingInput, L: vec3<f32>) -> vec3<f32> {
 #endif
 }
 
-fn corrected_lighting(p: PbrInput, solar: vec4<f32>) -> vec4<f32> {
+fn corrected_lighting(p: PbrInput, solar: IncidentLight) -> vec4<f32> {
     var result = apply_pbr_lighting(p);
-    if solar.w < 0.5 || view_bindings::lights.n_directional_lights == 0u { return result; }
+    if solar.radiometry.x <= 0.0 || view_bindings::lights.n_directional_lights == 0u { return result; }
     // Transmission is retained through Bevy, including the original solar term.
     // It is not silently approximated by the opaque single-lobe adapter.
     if p.material.diffuse_transmission > 0.0 || p.material.specular_transmission > 0.0 { return result; }
     let input = lighting_input(p);
     let old_direction = normalize(view_bindings::lights.directional_lights[0].direction_to_light);
-    let delta = solar_direct(input, normalize(solar.xyz)) - solar_direct(input, old_direction);
+    let half_radius = 0.5 * solar.direction.w;
+    let direct = solar_direct(input, normalize(solar.direction.xyz), half_radius * half_radius);
+    let delta = direct * (solar.radiometry.y * solar.radiometry.z) - solar_direct(input, old_direction, 0.0);
     result = vec4<f32>(max(result.rgb + view_bindings::view.exposure * delta, vec3<f32>(0.0)), result.a);
     return result;
 }

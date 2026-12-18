@@ -7,7 +7,7 @@
 #import "shaders/solar-lighting.wgsl" as solar_lighting
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100)
-var<uniform> solar_direction: vec4<f32>;
+var<uniform> solar_direction: solar_lighting::IncidentLight;
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {

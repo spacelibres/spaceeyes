@@ -7,7 +7,7 @@ use bevy::{
     math::DVec3,
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
-    render::render_resource::AsBindGroup,
+    render::render_resource::{AsBindGroup, ShaderType},
     shader::ShaderRef,
 };
 use std::collections::{HashMap, HashSet};
@@ -21,7 +21,7 @@ pub(crate) type SolarMaterial = ExtendedMaterial<StandardMaterial, SolarSample>;
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub(crate) struct SolarSample {
     #[uniform(100)]
-    pub direction: Vec4,
+    pub light: IncidentLight,
 }
 impl MaterialExtension for SolarSample {
     fn fragment_shader() -> ShaderRef {
@@ -45,22 +45,95 @@ pub(crate) struct SolarMaterials {
     owned: HashMap<Key, Handle<SolarMaterial>>,
 }
 
-pub(crate) fn sample(core: &crate::Core, id: &str) -> Vec4 {
-    let epoch = core.clock().epoch();
-    let Some(direction) = core
-        .object_state_at("sun", epoch)
-        .ok()
-        .zip(core.object_state_at(id, epoch).ok())
-        .and_then(|(sun, body)| {
-            solar_direction(
-                DVec3::from_array(sun.position_km),
-                DVec3::from_array(body.position_km),
-            )
-        })
-    else {
-        return Vec4::ZERO;
+const AU_KM: f64 = 149_597_870.7;
+
+// Same uniform layout for PBR meshes and rings. xyz = direction, w = sin(solar half-angle).
+#[derive(Reflect, ShaderType, Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct IncidentLight {
+    direction: Vec4,
+    // x = relative irradiance, y = visible fraction, z = exposure-compensated gain
+    radiometry: Vec4,
+}
+
+fn relative_flux(distance: f64) -> f64 {
+    (AU_KM / distance).powi(2)
+}
+
+// Compress the distance range to +/-1.4 stops. Never compensate for an eclipse.
+fn display_gain(flux: f64) -> f64 {
+    (1.4 * (flux.log2() / 6.).tanh()).exp2()
+}
+
+// Uniform solar disc, circular overlap in the local angular plane (radians).
+fn visible_fraction(s: f64, b: f64, d: f64) -> f64 {
+    if d >= s + b {
+        return 1.;
+    }
+    if d <= (s - b).abs() {
+        return (1. - (b / s).powi(2)).max(0.);
+    }
+    let x = (d * d + s * s - b * b) / (2. * d);
+    let cap =
+        |r: f64, h: f64| r * r * (h / r).clamp(-1., 1.).acos() - h * (r * r - h * h).max(0.).sqrt();
+    (1. - (cap(s, x) + cap(b, d - x)) / (std::f64::consts::PI * s * s)).clamp(0., 1.)
+}
+
+type Blocker = (DVec3, f64);
+
+fn sunlight_at(observer: DVec3, sun: DVec3, radius: f64, blockers: &[Blocker]) -> IncidentLight {
+    let Some(direction) = solar_direction(sun, observer) else {
+        return IncidentLight::default();
     };
-    direction.extend(1.)
+    let ray = sun - observer;
+    let distance = ray.length();
+    let sine = (radius / distance).clamp(0., 1.);
+    let mut visible = 1_f64;
+    // Dominant occultation only. Reject off-axis bodies before inverse trig.
+    for &(center, r) in blockers {
+        let v = center - observer;
+        let along = v.dot(ray);
+        let range = v.length();
+        if along <= 0. || range >= distance || range == 0. {
+            continue;
+        }
+        let cross = v.cross(ray).length();
+        if cross > r * distance + range * radius {
+            continue;
+        }
+        visible = visible.min(visible_fraction(
+            sine.asin(),
+            (r / range).min(1.).asin(),
+            cross.atan2(along),
+        ));
+        if visible == 0. {
+            break;
+        }
+    }
+    let flux = relative_flux(distance.max(radius));
+    IncidentLight {
+        direction: direction.extend(sine as f32),
+        radiometry: Vec4::new(flux as f32, visible as f32, display_gain(flux) as f32, 0.),
+    }
+}
+
+fn sample_with(core: &crate::Core, id: &str, blockers: &[Blocker]) -> IncidentLight {
+    let epoch = core.clock().epoch();
+    let (Ok(sun), Ok(body)) = (
+        core.object_state_at("sun", epoch),
+        core.object_state_at(id, epoch),
+    ) else {
+        return IncidentLight::default();
+    };
+    sunlight_at(
+        DVec3::from_array(body.position_km),
+        DVec3::from_array(sun.position_km),
+        sun.radius_km,
+        blockers,
+    )
+}
+
+pub(crate) fn sample(core: &crate::Core, id: &str) -> IncidentLight {
+    sample_with(core, id, &[])
 }
 
 /// One extension per (object revision, original material). Source maps and all
@@ -90,17 +163,31 @@ pub(crate) fn sync_solar_materials(
         })
         .collect();
     let mut active = HashSet::new();
-    let mut directions = HashMap::new();
+    let mut lights = HashMap::new();
+    let mut blockers = None;
+    let mut light_for = |id: &str| {
+        if !id.starts_with("sc_") {
+            return sample(&core, id);
+        }
+        let bodies = blockers.get_or_insert_with(|| {
+            core.object_ids()
+                .filter(|id| *id != "sun" && !id.starts_with("sc_"))
+                .filter_map(|id| core.object_state_at(id, core.clock().epoch()).ok())
+                .map(|state| (DVec3::from_array(state.position_km), state.radius_km))
+                .collect::<Vec<_>>()
+        });
+        sample_with(&core, id, bodies)
+    };
     for binding in &bound {
         active.insert(binding.key);
-        let direction = *directions
+        let light = *lights
             .entry(binding.body.as_str())
-            .or_insert_with(|| sample(&core, &binding.body));
+            .or_insert_with(|| light_for(&binding.body));
         if let Some(handle) = cache.owned.get(&binding.key)
             && let Some(mut material) = materials.get_mut(handle)
         {
-            if material.extension.direction != direction {
-                material.extension.direction = direction;
+            if material.extension.light != light {
+                material.extension.light = light;
             }
             if dirty.contains(&binding.source.id())
                 && let Some(source) = sources.get(&binding.source)
@@ -153,16 +240,16 @@ pub(crate) fn sync_solar_materials(
             source: handle.0.id(),
         };
         active.insert(key);
-        let direction = *directions
+        let light = *lights
             .entry(object.id.as_str())
-            .or_insert_with(|| sample(&core, &object.id));
+            .or_insert_with(|| light_for(&object.id));
         let material = cache
             .owned
             .entry(key)
             .or_insert_with(|| {
                 materials.add(SolarMaterial {
                     base: source.clone(),
-                    extension: SolarSample { direction },
+                    extension: SolarSample { light },
                 })
             })
             .clone();
@@ -191,6 +278,50 @@ pub(crate) fn sync_solar_materials(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distance_is_physical_while_exposure_is_bounded() {
+        assert_eq!(relative_flux(AU_KM), 1.);
+        assert_eq!(relative_flux(AU_KM * 2.), 0.25);
+        assert!((relative_flux(AU_KM * 0.1) - 100.).abs() < 1e-12);
+        assert_eq!(display_gain(1.), 1.);
+        assert!(display_gain(1e-6) > 0.37 && display_gain(1e6) < 2.65);
+        let near = sunlight_at(DVec3::ZERO, DVec3::X * 7e6, 695700., &[]);
+        assert!((near.direction.w - 0.09938571).abs() < 1e-6);
+        assert!(near.radiometry.z > 2.);
+    }
+
+    #[test]
+    fn satellite_crosses_earth_shadow_without_brightening_the_umbra() {
+        let light = |angle: f64| {
+            sunlight_at(
+                DVec3::ZERO,
+                DVec3::X * AU_KM,
+                695700.,
+                &[(DVec3::new(angle.cos(), angle.sin(), 0.) * 6800., 6371.)],
+            )
+        };
+        let limb = (6371_f64 / 6800.).asin();
+        assert_eq!(light(0.).radiometry.y, 0.);
+        assert_eq!(light(std::f64::consts::PI).radiometry.y, 1.);
+        assert!((light(limb).radiometry.y - 0.5).abs() < 0.002);
+        assert!(light(limb - 0.002).radiometry.y < light(limb + 0.002).radiometry.y);
+        assert_eq!(light(0.).radiometry.z, 1.);
+        assert_eq!(light(0.).direction.truncate(), Vec3::X);
+    }
+
+    #[test]
+    fn annular_tangent_and_background_blockers() {
+        assert_eq!(visible_fraction(0.01, 0.005, 0.), 0.75);
+        assert_eq!(visible_fraction(0.01, 0.01, 0.02), 1.);
+        let light = sunlight_at(
+            DVec3::ZERO,
+            DVec3::X * AU_KM,
+            695700.,
+            &[(DVec3::X * 2. * AU_KM, 2e6)],
+        );
+        assert_eq!(light.radiometry.y, 1.);
+    }
     #[test]
     fn shared_source_maps_remain_isolated_per_body_and_owned_assets_are_released() {
         let mut core = crate::Core::default();
@@ -261,12 +392,12 @@ mod tests {
         assert_ne!(a.id(), b.id());
         let assets = app.world().resource::<Assets<SolarMaterial>>();
         assert_eq!(
-            assets.get(&a).unwrap().extension.direction,
-            -Vec3::X.extend(-1.)
+            assets.get(&a).unwrap().extension.light.direction.truncate(),
+            -Vec3::X
         );
         assert_eq!(
-            assets.get(&b).unwrap().extension.direction,
-            Vec3::X.extend(1.)
+            assets.get(&b).unwrap().extension.light.direction.truncate(),
+            Vec3::X
         );
         for material in [assets.get(&a).unwrap(), assets.get(&b).unwrap()] {
             assert_eq!(material.base.metallic, 0.68);

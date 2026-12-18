@@ -14,7 +14,7 @@ pub(crate) struct RingParticles {
     #[uniform(100)]
     particle_response: Vec4,
     #[uniform(101)]
-    solar_direction: Vec4,
+    solar_direction: crate::solar_lighting::IncidentLight,
 }
 #[derive(Component)]
 pub(crate) struct RingSolarSource(String);
