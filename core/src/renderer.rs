@@ -147,25 +147,79 @@ fn compact_light_tables(source: &str) -> Option<String> {
     )
 }
 
+// Specialize the pinned PBR library for the host's fixed light rig. The
+// directional sun and camera fill have no shadow maps, and glTF lights
+// are disabled at import. Keep Bevy's BRDF, transmission and ambient terms.
+#[cfg(any(target_arch = "wasm32", test))]
+fn specialize_solar_lights(source: &str) -> Option<String> {
+    if !source.starts_with("#define_import_path bevy_pbr::pbr_functions\n") {
+        return None;
+    }
+    let (point, rest) = source.split_once("// Spot lights (direct)")?;
+    let (_, sun) = rest.split_once("// directional lights (direct)")?;
+    let mut result = String::with_capacity(source.len());
+    let mut removed = 0;
+    for line in point.lines().chain(sun.lines()) {
+        let code = line.trim();
+        if let Some((variable, call)) = code.split_once(" = shadows::fetch_") {
+            if !matches!(variable, "shadow" | "transmitted_shadow") || !call.ends_with(");") {
+                return None;
+            }
+            removed += 1;
+            continue;
+        }
+        // Only the camera fill is clustered. The original loop still
+        // determines whether the fragment receives any fill at all.
+        result.push_str(
+            if code == "let light_id = clustering::get_clusterable_object_id(i);" {
+                "let light_id = 0u;"
+            } else {
+                line
+            },
+        );
+        result.push('\n');
+    }
+    (removed == 5).then_some(result)
+}
+
 #[cfg(target_arch = "wasm32")]
-fn prepare_webgl_lights(mut shaders: ResMut<Assets<Shader>>, mut prepared: Local<bool>) {
-    if *prepared {
+fn prepare_webgl_lights(mut shaders: ResMut<Assets<Shader>>, mut prepared: Local<u8>) {
+    if *prepared == 3 {
         return;
     }
-    let candidate = shaders.iter().find_map(|(id, shader)| {
+    let mut changes = Vec::new();
+    for (id, shader) in shaders.iter() {
         let bevy::shader::Source::Wgsl(source) = &shader.source else {
-            return None;
+            continue;
         };
-        compact_light_tables(source).map(|text| (id, text))
-    });
-    if let Some((id, text)) = candidate {
+        if *prepared & 1 == 0
+            && let Some(text) = compact_light_tables(source)
+        {
+            changes.push((id, text));
+            *prepared |= 1;
+        }
+        if *prepared & 2 == 0
+            && let Some(text) = specialize_solar_lights(source)
+        {
+            changes.push((id, text));
+            *prepared |= 2;
+        }
+    }
+    for (id, text) in changes {
         shaders.get_mut(id).unwrap().source = bevy::shader::Source::Wgsl(text.into());
-        *prepared = true;
     }
 }
 
 #[test]
 fn light_table_specialization_is_scoped_to_the_expected_webgl_layout() {
+    let calls = "shadow = shadows::fetch_point_shadow(i);\n".repeat(5);
+    let source = format!(
+        "#define_import_path bevy_pbr::pbr_functions\n{calls}// Spot lights (direct)\nunused\n// directional lights (direct)\nsun"
+    );
+    let result = specialize_solar_lights(&source).unwrap();
+    assert!(!result.contains("unused") && !result.contains("fetch_point_shadow"));
+    assert!(result.contains("sun"));
+    assert!(specialize_solar_lights(&source.replace(&calls, "")).is_none());
     let tables = "array<ClusteredLight, 204u> array<vec4<u32>, 1024u> array<vec4<u32>, 1024u>";
     let module =
         format!("#define_import_path bevy_pbr::mesh_view_types\narray<ClusteredLight> {tables}");
@@ -1386,6 +1440,20 @@ mod camera_intent_render_tests {
         assert_eq!(world.query::<&DirectionalLight>().iter(world).count(), 1);
         assert_eq!(world.query::<&PointLight>().iter(world).count(), 1);
         assert_eq!(world.query::<&SpotLight>().iter(world).count(), 0);
+        assert!(
+            !world
+                .query::<&DirectionalLight>()
+                .single(world)
+                .unwrap()
+                .shadow_maps_enabled
+        );
+        assert!(
+            !world
+                .query::<&PointLight>()
+                .single(world)
+                .unwrap()
+                .shadow_maps_enabled
+        );
         assert_eq!(
             world
                 .query_filtered::<&DirectionalLight, With<SolarDirectionalLight>>()
