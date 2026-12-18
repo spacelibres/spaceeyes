@@ -18,6 +18,7 @@ test("VI languages cover all controls and six named schemes", () => {
     assert.ok(formatRate(-86400, code).endsWith("/s"));
     assert.deepEqual(Object.keys(t), Object.keys(messages.en));
     assert.equal(t.palettes.length, 6);
+    assert.equal(t.cameraStyles.length, 3);
     assert.ok(
       Object.values(t)
         .flat()

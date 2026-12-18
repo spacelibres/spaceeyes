@@ -19,15 +19,17 @@ import {
 const Preferences = createContext({
   language: "zh-CN" as Language,
   index: 0,
+  cinematic: true,
+  changeCinema: (_value:boolean) => {},
   classic: false,
   changeLogo: (_classic:boolean) => {},
   changeLanguage: (_value: Language) => {},
   changeTheme: (_value: number) => {},
 });
 export function useCopy() {
-  const { language, index, classic } = useContext(Preferences);
+  const { language, index, classic, cinematic } = useContext(Preferences);
   const icon = classic ? "/icon.svg" : `/assets/icon-${index}.svg`;
-  return { language, index, classic, icon, t: messages[language] };
+  return { language, index, classic, cinematic, icon, t: messages[language] };
 }
 function read(key: string) {
   try {
@@ -45,6 +47,7 @@ function save(key: string, value: string) {
 }
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>("zh-CN");
+  const [cinematic, setCinematic] = useState(true);
   const [classic, setClassic] = useState(false);
   const [index, setIndex] = useState(0);
   useLayoutEffect(() => {
@@ -57,6 +60,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           : [navigator.language]),
       ]),
     );
+    setCinematic((read("spaceeyes.camera") ?? (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "standard" : "cinema")) === "cinema");
     setClassic(read("spaceeyes.logo") === "classic");
     setIndex(paletteIndex(read("spaceeyes.palette")));
   }, []);
@@ -75,6 +79,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         language,
         index,
         classic,
+        cinematic,
+        changeCinema(value) {
+          setCinematic(value);
+          save("spaceeyes.camera", value ? "cinema" : "standard");
+        },
         changeLogo(value) {
           setClassic(value);
           save("spaceeyes.logo", value ? "classic" : "orbit");
@@ -102,7 +111,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 }
 
 export function PreferencesMenu() {
-  const { language, index, changeLanguage, changeTheme, classic, changeLogo } =
+  const { language, index, changeLanguage, changeTheme, classic, changeLogo, cinematic, changeCinema } =
     useContext(Preferences);
   const t = messages[language];
   const title = t.language + " · " + t.theme;
@@ -187,6 +196,15 @@ export function PreferencesMenu() {
                 }}
               />
               {t.palettes[i]}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="logo-choice">
+          <legend>{t.cameraStyles[0]}</legend>
+          {[true, false].map((value,i) => (
+            <label key={i}>
+              <input type="radio" name="cameraStyle" checked={cinematic === value} onChange={() => changeCinema(value)} />
+              {t.cameraStyles[i+1]}
             </label>
           ))}
         </fieldset>

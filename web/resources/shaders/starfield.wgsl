@@ -1,6 +1,7 @@
 #import bevy_pbr::mesh_view_bindings::view
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> observer: vec4<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var<uniform> lod: vec4<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(2) var<uniform> flight: vec4<f32>;
 struct Input { @location(3) source: vec2<f32>, @location(0) position: vec3<f32>, @location(2) uv: vec2<f32>, @location(5) color: vec4<f32> }
 struct Output { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) color: vec4<f32> }
 @vertex fn vertex(v: Input) -> Output {
@@ -18,7 +19,20 @@ struct Output { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f3
  let size=clamp(bright*4.0*particleScale,5.0,50.0);
  var clip=view.clip_from_view*vec4<f32>((view.view_from_world*vec4<f32>(normalize(relative),0.0)).xyz,0.0);
  clip.z=0.0;
- clip=vec4<f32>(clip.xy+(v.uv-0.5)*2.0*size/view.viewport.zw*clip.w,0.0,clip.w);
+ var pixel=(v.uv-0.5)*size;
+ // Differentiate perspective projection along the camera velocity.
+ // Keep galaxies diffuse and leave the science catalog untouched.
+ if (flight.w>0.0 && v.source.y<0.5 && clip.w>0.001) {
+  let velocity=view.clip_from_view*(view.view_from_world*vec4<f32>(flight.xyz,0.0));
+  let drift=(velocity.xy*clip.w-clip.xy*velocity.w)*view.viewport.zw;
+  let speed=length(drift);
+  if (speed>0.001) {
+   let axis=drift/speed;
+   let stretch=flight.w*min(78.0,0.047*speed)*smoothstep(0.12,1.4,bright);
+   pixel=axis*(pixel.x*(1.0+stretch/size))+vec2<f32>(-axis.y,axis.x)*pixel.y;
+  }
+ }
+ clip=vec4<f32>(clip.xy+pixel*2.0/view.viewport.zw*clip.w,0.0,clip.w);
  out.position=clip;out.uv=v.uv;
  let visibility=select(mix(select(0.0,1.0,v.source.x<=lod.x),select(0.0,1.0,v.source.x<=lod.y),lod.z),1.0,v.source.y>=0.5);
  out.color=vec4<f32>(v.color.rgb,lod.w*visibility*max(bright*particleScale,0.0)*clamp((sqrt(d2)-0.1)/0.9,0.0,1.0));return out;

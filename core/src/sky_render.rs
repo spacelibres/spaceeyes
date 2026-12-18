@@ -13,6 +13,8 @@ pub(crate) struct SkyMaterial {
     observer: Vec4,
     #[uniform(1)]
     lod: Vec4,
+    #[uniform(2)]
+    flight: Vec4,
 }
 impl Material for SkyMaterial {
     fn vertex_shader() -> ShaderRef {
@@ -84,6 +86,7 @@ pub(crate) fn sync_sky(
             materials.remove(layer.material.id());
         } else if let Some(mut m) = materials.get_mut(&layer.material) {
             m.observer = observer;
+            m.flight = Vec4::from_array(core.flight_signal);
             m.lod = Vec4::new(
                 threshold,
                 limits[next],
@@ -142,6 +145,7 @@ pub(crate) fn sync_sky(
         let mesh = meshes.add(mesh);
         let material = materials.add(SkyMaterial {
             observer,
+            flight: Vec4::from_array(core.flight_signal),
             lod: Vec4::new(threshold, limits[next], shared_blend, 0.),
         });
         commands.spawn((

@@ -465,7 +465,57 @@ struct CameraBlend {
     anchor_origin_km: DVec3,
     elapsed: f32,
     duration: f32,
+    cinema: bool,
 }
+// Scale the approach logarithmically so the last few planetary radii get
+// screen time even when departing from tens of astronomical units.
+fn flight_pose(start: Vec3, initial: Quat, end: Transform, t: f32) -> Transform {
+    if t >= 1.0 {
+        return end;
+    }
+    let r0 = start.length();
+    let r1 = end.translation.length();
+    if r0 <= r1 || r1 < 1e-8 || !r0.is_finite() {
+        return Transform {
+            translation: start.lerp(end.translation, t),
+            rotation: initial.slerp(end.rotation, t),
+            ..end
+        };
+    }
+    let from = start / r0;
+    let to = end.translation / r1;
+    let arc = Quat::IDENTITY.slerp(Quat::from_rotation_arc(from, to), t);
+    let up = initial * Vec3::Y;
+    let bank = (std::f32::consts::PI * t).sin();
+    let radial = Quat::from_axis_angle(up, 0.12 * bank) * (arc * from);
+    let translation = radial * (r0.ln() + (r1.ln() - r0.ln()) * t).exp();
+    let heading = initial.slerp(end.rotation, t);
+    let track = Quat::from_rotation_arc(heading * Vec3::NEG_Z, -radial) * heading;
+    let lock = (t * 5.).min(1.) * ((1. - t) * 6.).min(1.);
+    let rotation =
+        heading.slerp(track, lock * lock * (3. - 2. * lock)) * Quat::from_rotation_z(0.045 * bank);
+    Transform {
+        translation,
+        rotation,
+        ..end
+    }
+}
+
+#[test]
+fn cinematic_arrival_keeps_radius_and_locks_final_pose() {
+    let end = Transform::from_xyz(0., 0., 3.);
+    let start = Vec3::NEG_Z * 1e9;
+    let mut previous = f32::INFINITY;
+    for i in 0..=100 {
+        let pose = flight_pose(start, Quat::IDENTITY, end, i as f32 / 100.);
+        assert!(pose.rotation.is_finite());
+        let radius = pose.translation.length();
+        assert!(radius >= 2.999 && radius <= previous);
+        previous = radius;
+    }
+    assert_eq!(flight_pose(start, Quat::IDENTITY, end, 1.), end);
+}
+
 impl CameraBlend {
     #[allow(clippy::too_many_arguments)]
     fn apply(
@@ -508,6 +558,9 @@ impl CameraBlend {
         if !start.is_finite() {
             return desired;
         }
+        if self.cinema {
+            return flight_pose(start, self.start_rotation, desired, t);
+        }
         Transform {
             translation: start.lerp(desired.translation, t),
             rotation: self.start_rotation.slerp(desired.rotation, t),
@@ -543,6 +596,7 @@ fn update_focus(
             p.fov = 2. * ((long_fov * 0.5).tan() / aspect).atan();
         }
     }
+    core.flight_signal = [0.; 4];
     let old_settings = settings.clone();
     let key = format!(
         "{}:{}:{}",
@@ -552,13 +606,36 @@ fn update_focus(
     );
     let view_changed = blend.key.as_deref() != Some(key.as_str());
     let zoom_return = orbit.zoom_return && core.focused_object().is_none();
-    let blend_duration = if zoom_return { 1.5 } else { 0.35 };
+    if view_changed {
+        blend.cinema = core.cinema
+            && !zoom_return
+            && core.camera_view() == "orbit"
+            && core.focused_object().is_some()
+            && blend
+                .key
+                .as_deref()
+                .is_some_and(|last| last.split(':').next() != core.focused_object());
+    }
+    if !core.cinema {
+        blend.cinema = false;
+    }
+    let blend_duration = if zoom_return {
+        1.5
+    } else if blend.cinema {
+        1.65
+    } else {
+        0.35
+    };
     blend.duration = blend_duration;
     if view_changed && !zoom_return {
         orbit.motion.clear();
         orbit.host_zoom.clear();
     }
-    if !view_changed && orbit.input_active && (!zoom_return || orbit.rotation_input_active) {
+    if !view_changed
+        && !blend.cinema
+        && orbit.input_active
+        && (!zoom_return || orbit.rotation_input_active)
+    {
         blend.elapsed = blend_duration;
     }
     let delta = time.as_ref().map(|time| time.delta_secs());
@@ -964,6 +1041,18 @@ fn update_focus(
         .is_some_and(|v| matches!(v.spec, VisualSpec::Model { .. }));
     orbit.zoom_ground_distance = if is_model { 0. } else { 1. / radius };
     for (mut transform, mut projection) in &mut camera {
+        if blend.cinema && orbit.input_active && !view_changed && blend.elapsed < blend_duration {
+            // Transfer the current eye to the orbit controller instead of
+            // jumping straight to the destination on the first wheel tick.
+            let eye = frame.inverse() * (transform.translation - center);
+            let length = eye.length();
+            if length.is_finite() && length > 0. {
+                orbit.distance = length / radius;
+                orbit.yaw = eye.x.atan2(eye.z);
+                orbit.pitch = -(eye.y / length).clamp(-1., 1.).asin();
+            }
+            blend.elapsed = blend_duration;
+        }
         let is_model = core
             .visual_assignment(id)
             .is_some_and(|v| matches!(v.spec, VisualSpec::Model { .. }));
@@ -1042,7 +1131,21 @@ fn update_focus(
                 );
             }
         }
-        *transform = blend.apply(&key, *transform, desired, &old_settings, &settings, delta);
+        let previous = *transform;
+        *transform = blend.apply(&key, previous, desired, &old_settings, &settings, delta);
+        if blend.cinema && blend.elapsed < blend_duration {
+            let phase = blend.elapsed / blend_duration;
+            let strength = (4. * phase * (1. - phase)).powi(3);
+            let old_eye = previous.translation.as_dvec3()
+                * (settings.units_per_km / old_settings.units_per_km);
+            let offset = (old_settings.origin_km - settings.origin_km) * settings.units_per_km;
+            let last = old_eye + DVec3::new(offset.x, offset.z, -offset.y);
+            let motion = (transform.translation - last.as_vec3()).normalize_or_zero();
+            core.flight_signal = motion.extend(strength).to_array();
+            if let Projection::Perspective(p) = &mut *projection {
+                p.fov = 2. * ((p.fov * 0.5).tan() * (1. + 0.24 * strength)).atan();
+            }
+        }
         if let Projection::Perspective(p) = &mut *projection {
             p.far = p.far.max(transform.translation.length() * 2.0);
         }

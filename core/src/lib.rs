@@ -161,6 +161,10 @@ impl Default for CoreLimits {
 pub struct Core {
     #[cfg(feature = "browser-render")]
     sky_colors: Option<[u32; 2]>,
+    #[cfg(feature = "browser-render")]
+    cinema: bool,
+    #[cfg(feature = "browser-render")]
+    flight_signal: [f32; 4],
     model_joint_aims: HashMap<String, Vec<JointAim>>,
     model_joint_statuses: HashMap<String, serde_json::Value>,
     stellar_tuning: HashMap<String, StellarTuning>,

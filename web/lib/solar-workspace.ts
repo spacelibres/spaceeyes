@@ -60,6 +60,7 @@ export interface HostCore extends WasmCoreBinding {
   renderer_work_pending?(count: number): void;
   camera_render_status?(): string;
   pick_object(u: number, v: number): string | undefined;
+  renderer_cinema?(enabled:boolean):void;
   renderer_sky_colors?(deep:number,primary:number):void;
   start_renderer(canvas: string): void;
   stop_renderer(): void;
@@ -177,6 +178,7 @@ export const workspaceCatalog = solarCatalog
     parentId: body.parentId ?? undefined,
   }));
 export interface WorkspaceRuntime {
+  setCinema(enabled:boolean):void;
   setPalette(index:number):void;
   setLanguage(language:Language):void;
   cancelSceneRestore(): void;
@@ -216,6 +218,7 @@ export async function createWorkspace(
   options: {
     onStartup?: (phase: string, progress: StartupProgress) => void;
     stellarSettings?: Record<string, number>;
+    cinematic?:boolean;
     palette?:number;
     language?:Language;
     backgroundStars?: boolean;
@@ -275,6 +278,7 @@ export async function createWorkspace(
     core.renderer_sky_colors?.(parseInt(deep.slice(1),16),parseInt(primaryOnDark.slice(1),16));
     lastPalette = index;
   }
+  core.renderer_cinema?.(options.cinematic ?? true);
   setPalette(options.palette ?? 0);
   const visibilityChanged = () => {frameMonitor.reset();lastFrame = undefined;core.renderer_visible?.(typeof document === "undefined" || !document.hidden);};
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", visibilityChanged);
@@ -1354,6 +1358,7 @@ export async function createWorkspace(
     return queue;
   };
   const runtime: WorkspaceRuntime = {
+    setCinema(enabled) { assertLive(); core.renderer_cinema?.(enabled); },
     setPalette(next) { assertLive(); setPalette(next); },
     setLanguage(next) {
       assertLive();

@@ -1,5 +1,6 @@
 {
   "zh-CN": {
+    "cameraStyles": ["镜头模式", "电影", "标准"],
     "name": "简体中文",
     "theme": "配色方案",
     "system": "太阳系",
@@ -50,6 +51,7 @@
     ]
   },
   "zh-TW": {
+    "cameraStyles": ["鏡頭模式", "電影", "標準"],
     "name": "繁體中文",
     "theme": "配色方案",
     "system": "太陽系",
@@ -100,6 +102,7 @@
     ]
   },
   "en": {
+    "cameraStyles": ["Camera motion", "Cinematic", "Standard"],
     "name": "English",
     "theme": "Color scheme",
     "system": "Solar System",
@@ -150,6 +153,7 @@
     ]
   },
   "ja": {
+    "cameraStyles": ["カメラ動作", "シネマ", "標準"],
     "name": "日本語",
     "theme": "配色",
     "system": "太陽系",
@@ -200,6 +204,7 @@
     ]
   },
   "ko": {
+    "cameraStyles": ["카메라 모드", "시네마", "표준"],
     "name": "한국어",
     "theme": "색상 테마",
     "system": "태양계",
@@ -250,6 +255,7 @@
     ]
   },
   "es": {
+    "cameraStyles": ["Cámara", "Cine", "Estándar"],
     "name": "Español",
     "theme": "Paleta de colores",
     "system": "Sistema solar",
@@ -300,6 +306,7 @@
     ]
   },
   "pt": {
+    "cameraStyles": ["Câmera", "Cinema", "Padrão"],
     "name": "Português",
     "theme": "Paleta de cores",
     "system": "Sistema Solar",
@@ -350,6 +357,7 @@
     ]
   },
   "fr": {
+    "cameraStyles": ["Caméra", "Cinéma", "Standard"],
     "name": "Français",
     "theme": "Palette de couleurs",
     "system": "Système solaire",
@@ -400,6 +408,7 @@
     ]
   },
   "de": {
+    "cameraStyles": ["Kamerafahrt", "Kino", "Standard"],
     "name": "Deutsch",
     "theme": "Farbschema",
     "system": "Sonnensystem",
@@ -450,6 +459,7 @@
     ]
   },
   "it": {
+    "cameraStyles": ["Camera", "Cinema", "Standard"],
     "name": "Italiano",
     "theme": "Schema colori",
     "system": "Sistema solare",
@@ -500,6 +510,7 @@
     ]
   },
   "ru": {
+    "cameraStyles": ["Камера", "Кино", "Стандарт"],
     "name": "Русский",
     "theme": "Цветовая схема",
     "system": "Солнечная система",
@@ -550,6 +561,7 @@
     ]
   },
   "ar": {
+    "cameraStyles": ["حركة الكاميرا", "سينمائي", "قياسي"],
     "name": "العربية",
     "theme": "نظام الألوان",
     "system": "المجموعة الشمسية",
@@ -600,6 +612,7 @@
     ]
   },
   "hi": {
+    "cameraStyles": ["कैमरा गति", "सिनेमाई", "मानक"],
     "name": "हिन्दी",
     "theme": "रंग योजना",
     "system": "सौर मंडल",
@@ -650,6 +663,7 @@
     ]
   },
   "id": {
+    "cameraStyles": ["Kamera", "Sinematik", "Standar"],
     "name": "Bahasa Indonesia",
     "theme": "Skema warna",
     "system": "Tata Surya",
@@ -700,6 +714,7 @@
     ]
   },
   "vi": {
+    "cameraStyles": ["Máy quay", "Điện ảnh", "Tiêu chuẩn"],
     "name": "Tiếng Việt",
     "theme": "Bảng màu",
     "system": "Hệ Mặt Trời",
@@ -750,6 +765,7 @@
     ]
   },
   "th": {
+    "cameraStyles": ["กล้อง", "ภาพยนตร์", "มาตรฐาน"],
     "name": "ไทย",
     "theme": "ชุดสี",
     "system": "ระบบสุริยะ",
@@ -800,6 +816,7 @@
     ]
   },
   "tr": {
+    "cameraStyles": ["Kamera", "Sinema", "Standart"],
     "name": "Türkçe",
     "theme": "Renk şeması",
     "system": "Güneş Sistemi",
@@ -850,6 +867,7 @@
     ]
   },
   "nl": {
+    "cameraStyles": ["Camera", "Filmisch", "Standaard"],
     "name": "Nederlands",
     "theme": "Kleurenschema",
     "system": "Zonnestelsel",
@@ -900,6 +918,7 @@
     ]
   },
   "pl": {
+    "cameraStyles": ["Kamera", "Kinowa", "Standardowa"],
     "name": "Polski",
     "theme": "Kolorystyka",
     "system": "Układ Słoneczny",
@@ -950,6 +969,7 @@
     ]
   },
   "fa": {
+    "cameraStyles": ["حرکت دوربین", "سینمایی", "استاندارد"],
     "name": "فارسی",
     "theme": "طرح رنگ",
     "system": "منظومهٔ شمسی",
@@ -1000,6 +1020,7 @@
     ]
   },
   "uk": {
+    "cameraStyles": ["Камера", "Кіно", "Стандарт"],
     "name": "Українська",
     "theme": "Колірна схема",
     "system": "Сонячна система",
@@ -1050,6 +1071,7 @@
     ]
   },
   "he": {
+    "cameraStyles": ["תנועת מצלמה", "קולנועית", "רגילה"],
     "name": "עברית",
     "theme": "ערכת צבעים",
     "system": "מערכת השמש",
