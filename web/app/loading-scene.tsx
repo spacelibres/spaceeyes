@@ -28,7 +28,7 @@ export default function LoadingScene({
         </svg>
         <img src="/icon.svg" alt="" width="64" height="64" />
       </div>
-      <p className="loading-kicker">SPACE EYES</p>
+      <p className="loading-kicker">SpaceEyes</p>
       <h2>正在进入三维工作区</h2>
       <p className="loading-detail" role="status">
         {detail || progress.label}

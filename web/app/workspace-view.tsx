@@ -365,11 +365,11 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
         <div>
           <span className="spaceeyes-brand" data-color-mode="monochrome">
             <img src="/icon.svg" alt="" width="64" height="64" />
-            <span>spaceeyes</span>
+            <span>SpaceEyes</span>
           </span>
           {workbenchEnabled && (
             <h1>
-              太空之眼 <small>SPACE EYES</small>
+              太空之眼 <small>SpaceEyes</small>
             </h1>
           )}
         </div>
