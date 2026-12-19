@@ -409,6 +409,7 @@
 
 #spaceeyes-canvas {
   touch-action: none;
+  cursor: url("/reticle.svg") 15 15, crosshair;
 }
 #spaceeyes-canvas:focus-visible {
   outline: 2px solid var(--primary, #38bdf8);

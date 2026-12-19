@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="31" height="31" viewBox="0 0 31 31" fill="none">
+  <defs>
+    <g id="sight">
+      <circle cx="15.5" cy="15.5" r="10"/>
+      <path d="M15.5 1v11m0 7v11M1 15.5h11m7 0h11"/>
+    </g>
+  </defs>
+  <use href="#sight" stroke="#002044" stroke-width="3" opacity=".82"/>
+  <use href="#sight" stroke="white"/>
+</svg>
