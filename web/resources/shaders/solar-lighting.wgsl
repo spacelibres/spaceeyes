@@ -1,9 +1,11 @@
 // Bevy 0.19.1 PBR adapter: reuse BRDF, maps, IBL, point fill and postprocessing.
-// Only replace the single unshadowed solar directional contribution.
+// Replace only the direct solar term, preserving its structural visibility.
 #import bevy_pbr::{
     pbr_types::PbrInput,
     pbr_functions::{apply_pbr_lighting, calculate_diffuse_color, calculate_F0_dielectric},
     lighting,
+    mesh_view_types,
+    shadows,
     mesh_view_bindings as view_bindings,
 }
 
@@ -65,6 +67,13 @@ fn solar_direct(input: lighting::LightingInput, L: vec3<f32>, disk_variance: f32
 #endif
 }
 
+// Shared linear-light shoulder. Preserve chromaticity through peak compression.
+fn filmic_highlights(rgb: vec3<f32>, knee: f32, shoulder: f32) -> vec3<f32> {
+    let peak = max(rgb.r, max(rgb.g, rgb.b));
+    let mapped = knee + shoulder * log(1.0 + max(peak - knee, 0.0) / shoulder);
+    return rgb * min(1.0, mapped / max(peak, 0.001));
+}
+
 fn corrected_lighting(p: PbrInput, solar: IncidentLight) -> vec4<f32> {
     var result = apply_pbr_lighting(p);
     if solar.radiometry.x <= 0.0 || view_bindings::lights.n_directional_lights == 0u { return result; }
@@ -75,7 +84,12 @@ fn corrected_lighting(p: PbrInput, solar: IncidentLight) -> vec4<f32> {
     let old_direction = normalize(view_bindings::lights.directional_lights[0].direction_to_light);
     let half_radius = 0.5 * solar.direction.w;
     let direct = solar_direct(input, normalize(solar.direction.xyz), half_radius * half_radius);
-    let delta = direct * (solar.radiometry.y * solar.radiometry.z) - solar_direct(input, old_direction, 0.0);
+    var visibility = 1.0;
+    if (view_bindings::lights.directional_lights[0].flags & mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+        let z = (view_bindings::view.view_from_world * p.world_position).z;
+        visibility = shadows::fetch_directional_shadow(0u, p.world_position, p.world_normal, z, p.frag_coord.xy);
+    }
+    let delta = visibility * (direct * (solar.radiometry.y * solar.radiometry.z) - solar_direct(input, old_direction, 0.0));
     result = vec4<f32>(max(result.rgb + view_bindings::view.exposure * delta, vec3<f32>(0.0)), result.a);
     return result;
 }

@@ -60,5 +60,10 @@ fn linear_color(c:vec3<f32>)->vec3<f32>{return select(c/12.92,pow((c+vec3<f32>(0
  let limb=1.0+pow(1.0-facing,5.0)*p(63u)*0.25*(0.5+grain);
  // Palette values are sRGB; the render target expects linear emission.
  let linear=linear_color(radiance);
- return vec4<f32>(linear*p(3u)*limb,1.0);
+ // Feed only active regions and the thin limb into extra HDR bloom.
+ // Keep the camera threshold fixed so stars do not pulse with the Sun.
+ let hot=smoothstep(0.72,0.98,intensity);
+ let edge=pow(1.0-facing,4.0)*p(63u);
+ let glow=vec3<f32>(1.0,0.30,0.045)*(0.68*hot*hot+0.32*edge*(0.4+grain));
+ return vec4<f32>((linear*limb+glow)*p(3u),1.0);
 }

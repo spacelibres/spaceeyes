@@ -150,7 +150,7 @@ fn compact_light_tables(source: &str) -> Option<String> {
 }
 
 // Specialize the pinned PBR library for the host's fixed light rig. The
-// directional sun and camera fill have no shadow maps, and glTF lights
+// directional sun retains shadow sampling; fill has no shadows, and glTF lights
 // are disabled at import. Keep Bevy's BRDF, transmission and ambient terms.
 #[cfg(any(target_arch = "wasm32", test))]
 fn specialize_solar_lights(source: &str) -> Option<String> {
@@ -163,7 +163,7 @@ fn specialize_solar_lights(source: &str) -> Option<String> {
     let mut removed = 0;
     for line in point.lines().chain(sun.lines()) {
         let code = line.trim();
-        if let Some((variable, call)) = code.split_once(" = shadows::fetch_") {
+        if let Some((variable, call)) = code.split_once(" = shadows::fetch_point_") {
             if !matches!(variable, "shadow" | "transmitted_shadow") || !call.ends_with(");") {
                 return None;
             }
@@ -181,7 +181,7 @@ fn specialize_solar_lights(source: &str) -> Option<String> {
         );
         result.push('\n');
     }
-    (removed == 5).then_some(result)
+    (removed == 2).then_some(result)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -214,13 +214,13 @@ fn prepare_webgl_lights(mut shaders: ResMut<Assets<Shader>>, mut prepared: Local
 
 #[test]
 fn light_table_specialization_is_scoped_to_the_expected_webgl_layout() {
-    let calls = "shadow = shadows::fetch_point_shadow(i);\n".repeat(5);
+    let calls = "shadow = shadows::fetch_point_shadow(i);\n".repeat(2);
     let source = format!(
-        "#define_import_path bevy_pbr::pbr_functions\n{calls}// Spot lights (direct)\nunused\n// directional lights (direct)\nsun"
+        "#define_import_path bevy_pbr::pbr_functions\n{calls}// Spot lights (direct)\nunused\n// directional lights (direct)\nsun\nshadow = shadows::fetch_directional_shadow(i);"
     );
     let result = specialize_solar_lights(&source).unwrap();
     assert!(!result.contains("unused") && !result.contains("fetch_point_shadow"));
-    assert!(result.contains("sun"));
+    assert!(result.contains("fetch_directional_shadow"));
     assert!(specialize_solar_lights(&source.replace(&calls, "")).is_none());
     let tables = "array<ClusteredLight, 204u> array<vec4<u32>, 1024u> array<vec4<u32>, 1024u>";
     let module =
@@ -344,7 +344,10 @@ pub(crate) fn create_browser_app(
                 .after(sync_scene),
         )
         .add_observer(world_ready)
-        .add_systems(Update, update_illumination.after(sync_scene))
+        .add_systems(
+            Update,
+            (update_illumination, update_structure_shadows).after(sync_scene),
+        )
         .add_systems(
             Update,
             update_camera_fill
@@ -382,7 +385,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
         },
         // Analytic tonemapping keeps render lookup images out of the executable.
         bevy::core_pipeline::tonemapping::Tonemapping::KhronosPbrNeutral,
-        // Neither light below uses shadow maps. Avoid compiling an unused
+        // For local directional shadows avoid compiling a
         // Gaussian PCF kernel into every WebGL PBR program on first visit.
         #[cfg(target_arch = "wasm32")]
         bevy::light::ShadowFilteringMethod::Hardware2x2,
@@ -3596,6 +3599,57 @@ mod repeated_focus_tests {
             1.
         );
     }
+}
+
+// One tight cascade in floating-origin units, only during spacecraft inspection.
+fn shadow_range(target: Option<&str>, radius: f32, distance: f32) -> Option<f32> {
+    if !target?.starts_with("sc_")
+        || !radius.is_finite()
+        || radius <= 0.
+        || !distance.is_finite()
+        || distance > radius * 22.
+    {
+        return None;
+    }
+    Some(distance + radius * 1.5)
+}
+
+fn update_structure_shadows(
+    orbit: Res<OrbitView>,
+    settings: Res<DisplaySettings>,
+    camera: Query<&Transform, With<DisplayCamera>>,
+    mut lights: Query<
+        (&mut DirectionalLight, &mut bevy::light::CascadeShadowConfig),
+        With<SolarDirectionalLight>,
+    >,
+) {
+    let radius = (orbit.framing_radius_km * settings.units_per_km) as f32;
+    let range = camera
+        .single()
+        .ok()
+        .and_then(|pose| shadow_range(orbit.target.as_deref(), radius, pose.translation.length()));
+    for (mut light, mut cascade) in &mut lights {
+        if light.shadow_maps_enabled != range.is_some() {
+            light.shadow_maps_enabled = range.is_some();
+        }
+        if let Some(far) = range
+            && cascade.bounds.as_slice() != [far]
+        {
+            cascade.bounds.clear();
+            cascade.bounds.push(far);
+            cascade.minimum_distance = 0.;
+            cascade.overlap_proportion = 0.;
+            light.shadow_depth_bias = 0.002 * radius;
+        }
+    }
+}
+
+#[test]
+fn shadow_pass_is_local_to_spacecraft() {
+    assert_eq!(shadow_range(Some("sc_iss"), 2., 6.), Some(9.));
+    assert_eq!(shadow_range(Some("sc_iss"), 2., 45.), None);
+    assert_eq!(shadow_range(Some("earth"), 1., 3.), None);
+    assert_eq!(shadow_range(None, 1., 3.), None);
 }
 
 // Current host scene uses a central light at its ICRF origin. This does not

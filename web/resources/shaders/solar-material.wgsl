@@ -10,6 +10,8 @@
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100)
 var<uniform> solar_direction: solar_lighting::IncidentLight;
+@group(#{MATERIAL_BIND_GROUP}) @binding(101)
+var<uniform> camera_gain: vec4<f32>;
 
 // Analytic studio reflections in camera space. A rough surface reflects a
 // broader, dimmer light. No extra texture fetch or scene light is required.
@@ -50,19 +52,15 @@ fn inspection_fill(p: PbrInput, lit: vec3<f32>, radius: f32) -> vec3<f32> {
 
     // Roll off the added light independently from direct solar illumination.
     let peak = max(lit.r, max(lit.g, lit.b));
-    let fill = bounce + specular;
+    // Preserve Bevy's prefiltered environment. Fade the studio reflection
+    // where the mapped surface already reflects a bright environment.
+    let reflection_weight = 1.0 - 0.65 * smoothstep(0.05, 0.55, peak) * (1.0 - rough);
+    let fill = bounce * (vec3<f32>(1.0) - fresnel * 0.18) + specular * reflection_weight;
     let headroom = 1.0 / (1.0 + 0.75 * max(fill.r, max(fill.g, fill.b)) + 4.0 * peak);
     // A gentle shoulder before the display tonemapper keeps detail in bright
     // foil without clipping individual channels or flattening the dark side.
-    let combined = lit + headroom * fill;
-    let white = max(combined.r, max(combined.g, combined.b));
-    // Unit slope at the knee. Leave room for the Khronos Neutral display
-    // transform, which desaturates very bright input toward white.
-    let knee = 0.34;
-    let shoulder = 0.17;
-    let excess = max(white - knee, 0.0);
-    let mapped = knee + shoulder * log(1.0 + excess / shoulder);
-    let exposed = combined * min(1.0, mapped / max(white, 0.001));
+    let combined = (lit + headroom * fill) * camera_gain.x;
+    let exposed = solar_lighting::filmic_highlights(combined, 0.34, 0.17);
     return mix(lit, exposed, proximity);
 }
 

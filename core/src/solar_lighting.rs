@@ -22,6 +22,8 @@ pub(crate) type SolarMaterial = ExtendedMaterial<StandardMaterial, SolarSample>;
 pub(crate) struct SolarSample {
     #[uniform(100)]
     pub light: IncidentLight,
+    #[uniform(101)]
+    pub exposure: Vec4,
 }
 impl MaterialExtension for SolarSample {
     fn fragment_shader() -> ShaderRef {
@@ -154,11 +156,28 @@ fn inspection_radius(spec: Option<&VisualSpec>, radius_km: f64, units_per_km: f6
     }
 }
 
+// Camera response to incident light in real seconds, independent of playback.
+fn adapt_ev(previous: f32, direct: f32, dt: f32) -> f32 {
+    let target = (0.12 - 0.32 * direct).clamp(-0.55, 0.12);
+    let tau = if target < previous { 0.22 } else { 0.65 };
+    previous + (target - previous) * (1. - (-dt / tau).exp())
+}
+
+#[test]
+fn exposure_tracks_real_time_without_overshoot() {
+    let a = adapt_ev(0., 1., 0.1);
+    assert!(a < 0. && a > -0.2);
+    assert!((adapt_ev(a, 1., 0.1) - adapt_ev(0., 1., 0.2)).abs() < 1e-6);
+    assert!(adapt_ev(a, 0., 0.1) > a);
+}
+
 /// One extension per (object revision, original material). Source maps and all
 /// StandardMaterial fields remain authoritative, including asynchronous faces.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_solar_materials(
     mut commands: Commands,
+    time: Option<Res<Time<Real>>>,
+    mut ev: Local<f32>,
     store: Res<CoreStore>,
     settings: Res<DisplaySettings>,
     sources: Res<Assets<StandardMaterial>>,
@@ -205,6 +224,17 @@ pub(crate) fn sync_solar_materials(
         }
         light
     };
+    let focus = core.focused_object().filter(|id| id.starts_with("sc_"));
+    if let Some(id) = focus {
+        let light = light_for(id);
+        lights.insert(id, light);
+        let dt = time.as_ref().map_or(0., |t| t.delta_secs().min(0.25));
+        *ev = adapt_ev(*ev, light.radiometry.y * light.radiometry.z, dt);
+    } else {
+        *ev = 0.;
+    }
+    let gain = ev.exp2();
+    let exposure_for = |id: &str| Vec4::splat(if focus == Some(id) { gain } else { 1. });
     for binding in &bound {
         active.insert(binding.key);
         let light = *lights
@@ -213,6 +243,10 @@ pub(crate) fn sync_solar_materials(
         if let Some(handle) = cache.owned.get(&binding.key)
             && let Some(mut material) = materials.get_mut(handle)
         {
+            let exposure = exposure_for(&binding.body);
+            if material.extension.exposure != exposure {
+                material.extension.exposure = exposure;
+            }
             if material.extension.light != light {
                 material.extension.light = light;
             }
@@ -276,7 +310,10 @@ pub(crate) fn sync_solar_materials(
             .or_insert_with(|| {
                 materials.add(SolarMaterial {
                     base: source.clone(),
-                    extension: SolarSample { light },
+                    extension: SolarSample {
+                        light,
+                        exposure: exposure_for(&object.id),
+                    },
                 })
             })
             .clone();
