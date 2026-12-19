@@ -28,7 +28,7 @@ fn noise(p:vec3<f32>)->f32 {
  let model=get_world_from_local(v.instance_index);
  let center=model[3].xyz;
  let world=model*vec4<f32>(v.position,1.0);
- let radius=length(model[0].xyz)/select(param(13u),param(71u),param(72u)>0.5);
+ let radius=length(model[0].xyz)/select(param(13u),param(75u),param(72u)>0.5);
  var o:Out; o.clip=view.clip_from_world*world;
  o.p=(world.xyz-center)/radius; o.eye=(view.world_position-center)/radius;
  o.center_radius=vec4<f32>(center,radius);
@@ -40,25 +40,9 @@ struct PlasmaOutput {
 }
 @fragment fn fragment(v:Out)->PlasmaOutput {
  let ray=normalize(v.p-v.eye);
- if(param(72u)>0.5){
-  let b=dot(v.eye,ray); let outer=param(71u);
-  let disc=b*b-dot(v.eye,v.eye)+outer*outer;
-  if(disc<=0.0){discard;}
-  let start=max(-b-sqrt(disc),0.0); var end=-b+sqrt(disc);
-  let inner=b*b-dot(v.eye,v.eye)+1.0;
-  if(inner>=0.0 && param(0u)>0.5){let hit=-b-sqrt(inner);if(hit>=0.0){end=min(end,hit);}}
-  if(end<=start){discard;}
-  let middle=v.eye+ray*((start+end)*0.5);
-  let impact=length(cross(v.eye,ray));
-  let shell=exp(-max(impact-1.0,0.0)/0.035);
-  let wisp=0.65+0.35*noise(normalize(middle)*90.0+vec3<f32>(parameters.z*0.03,parameters.z*0.02,0.0));
-  let alpha=clamp((end-start)*shell*wisp*param(73u)*parameters.x,0.0,0.7);
-  var out:PlasmaOutput;out.color=vec4<f32>(rgb(15u)*alpha,alpha);
-  let clip=view.clip_from_world*vec4<f32>(v.center_radius.xyz+(v.eye+ray*start)*v.center_radius.w,1.0);
-  out.depth=clip.z/clip.w;return out;
- }
-
- let b=dot(v.eye,ray); let c=dot(v.eye,v.eye)-param(13u)*param(13u);
+ let observation=param(72u)>0.5;
+ let outer=select(param(13u),param(75u),observation);
+ let b=dot(v.eye,ray); let c=dot(v.eye,v.eye)-outer*outer;
  let h=sqrt(max(b*b-c,0.0));
  let start=max(-b-h,0.0); var end=-b+h;
  // Integrate the foreground corona, stopping at the opaque solar surface.
@@ -69,11 +53,37 @@ struct PlasmaOutput {
   if(surface_hit>=0.0) { end=min(end,surface_hit); }
  }
  if(end<=start) {discard;}
+ var out:PlasmaOutput;
+ out.depth=1.0;
+ if(start>0.000001){
+  let entry_world=v.center_radius.xyz+(v.eye+ray*start)*v.center_radius.w;
+  let clip=view.clip_from_world*vec4<f32>(entry_world,1.0);
+  if(clip.w>0.0){out.depth=clamp(clip.z/clip.w,0.0,1.0);}
+ }
+ // The thin corona keeps its own physical intersection as the wind proxy expands.
+ var halo=vec4<f32>(0.0);
+ if(observation){
+  let impact=length(cross(v.eye,ray));
+  if(impact<param(71u) && param(73u)>0.0){
+   let chord=sqrt(max(0.0,param(71u)*param(71u)-impact*impact));
+   let front=max(-b-chord,0.0);
+   let back=min(end,-b+chord);
+   let middle=v.eye+ray*((front+back)*0.5);
+   let shell=exp(-max(impact-1.0,0.0)/0.035);
+   let wisp=0.65+0.35*noise(middle/max(length(middle),0.0001)*90.0+vec3<f32>(parameters.z*0.03,parameters.z*0.02,0.0));
+   let alpha=clamp((back-front)*shell*wisp*param(73u)*parameters.x,0.0,0.7);
+   halo=vec4<f32>(rgb(15u)*alpha,alpha);
+  }
+  if(param(74u)<=0.0){out.color=halo; return out;}
+ }
  let extent=end-start;
  // Physical transport uses Parker flight time. 3600 model seconds per visual second;
  // flowSpeed=0 freezes the visualization. This is explicitly time-compressed.
  let model_time=parameters.z*param(6u);
  let t=parameters.z;
+ let plasma_gain=select(parameters.x,0.18*param(74u),observation);
+ let wind_gain=select(parameters.x,0.09*parameters.y,observation)*param(9u);
+ let flight_span=select(WIND_TRAVEL[63],profile.data[63].y,profile.data[0].z>0.5);
  var light=vec3<f32>(0.0);
  var transmission=1.0;
  // Hard per-fragment budget: 4..24 samples, at most four noise calls per sample.
@@ -88,28 +98,31 @@ struct PlasmaOutput {
   let p=v.eye+ray*(start+extent*mix(a,z,jitter));
   let r=length(p); let height=r-1.0;
   if(height>0.0 && r<param(13u)) {
-   let physical=tuned_wind(r);
+
    let dir=p/r;
    var flame=0.0;
-   if(height<param(25u)+param(26u)) {
+   if(param(24u)>0.0 && height<param(25u)+param(26u)) {
     let warp=noise(dir*param(29u)+vec3<f32>(t*0.3,0,0));
     let stream=noise(dir*param(30u)+warp*param(33u)-vec3<f32>(0,height*param(35u)-t*param(34u),0));
     let reach=max(0.0001,param(25u)+param(26u)*warp*warp);
     flame=(1.0-smoothstep(reach*0.4,reach,height))*smoothstep(param(31u),param(32u),stream);
    }
    let base=param(27u)*exp(-height*param(28u));
-   let channels=smoothstep(param(18u),param(19u),noise(dir*param(17u)));
-   // A 3D Cartesian material field pulled back along radial Parker characteristics.
-   // At fixed material label, increasing time means increasing radius, in all directions.
-   let flight_span=select(WIND_TRAVEL[63],profile.data[63].y,profile.data[0].z>0.5);
-   let phase=fract((physical.y-model_time)/flight_span);
-   let material_point=dir*(1.0+11.0*phase);
-   let parcel_noise=noise(material_point*param(20u));
-   let parcels=smoothstep(param(21u),param(22u),parcel_noise)*smoothstep(0.0,param(23u),phase)*(1.0-smoothstep(1.0-param(23u),1.0,phase));
-   // Relative n_e squared emissivity, then an explicit power-law display enhancement.
-   let relative_emission=physical.x*physical.x*pow(param(51u)/5.0,2.0);
-   let wind=channels*parcels*param(9u)*pow(relative_emission,param(10u))*(1.0-smoothstep(param(14u),param(13u),r));
-   let density=(flame*param(24u)+base+wind)*step*parameters.x*param(8u)*param(12u)*param(1u);
+   var wind=0.0;
+   if(wind_gain>0.0){
+    let physical=tuned_wind(r);
+    let channels=smoothstep(param(18u),param(19u),noise(dir*param(17u)));
+    // A 3D Cartesian material field pulled back along radial Parker characteristics.
+    // At fixed material label, increasing time means increasing radius, in all directions.
+    let phase=fract((physical.y-model_time)/flight_span);
+    let material_point=dir*(1.0+11.0*phase);
+    let parcel_noise=noise(material_point*param(20u));
+    let parcels=smoothstep(param(21u),param(22u),parcel_noise)*smoothstep(0.0,param(23u),phase)*(1.0-smoothstep(1.0-param(23u),1.0,phase));
+    // Relative n_e squared emissivity, then an explicit power-law display enhancement.
+    let relative_emission=physical.x*physical.x*pow(param(51u)/5.0,2.0);
+    wind=channels*parcels*wind_gain*pow(relative_emission,param(10u))*(1.0-smoothstep(param(14u),param(13u),r));
+   }
+   let density=((flame*param(24u)+base)*plasma_gain+wind)*step*param(8u)*param(12u)*param(1u);
    let heat=clamp(flame*0.65+exp(-height*35.0)*0.5,0.0,1.0);
    // Front-to-back, premultiplied emission / display extinction.
    let alpha=1.0-exp(-density*param(11u));
@@ -118,12 +131,6 @@ struct PlasmaOutput {
    transmission*=1.0-alpha;
   }
  }
- var out:PlasmaOutput;
- out.color=vec4<f32>(light,1.0-transmission);
- let entry_world=v.center_radius.xyz+(v.eye+ray*start)*v.center_radius.w;
- let entry_clip=view.clip_from_world*vec4<f32>(entry_world,1.0);
- // Bevy uses reverse Z: an observer inside the volume starts at near depth.
- out.depth=1.0;
- if(start>0.000001 && entry_clip.w>0.0) {out.depth=clamp(entry_clip.z/entry_clip.w,0.0,1.0);}
+ out.color=vec4<f32>(light,1.0-transmission)+transmission*halo;
  return out;
 }

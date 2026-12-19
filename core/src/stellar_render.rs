@@ -381,6 +381,7 @@ struct ActivePlasma {
     root: Entity,
     proxy: Entity,
     arch_entity: Entity,
+    warmup: f32,
     geometry: [f32; 10],
     clock: f32,
     mesh: Handle<Mesh>,
@@ -389,6 +390,30 @@ struct ActivePlasma {
 }
 #[derive(Resource, Default)]
 pub(crate) struct StellarLod(std::collections::HashMap<Entity, ActivePlasma>);
+
+// Distance gates follow the user's radii. A second ramp staggers direct
+// camera cuts even when the first visible frame is already at close range.
+fn solar_layers(distance: f32, enter: f32, full: f32, age: f32) -> [f32; 4] {
+    let ramp = |x: f32| {
+        let t = x.clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    let span = (enter - full).max(0.25);
+    let stage = ((enter - distance) / span).min(age / 1.6);
+    [0., 0.2, 0.45, 0.7].map(|start| ramp((stage - start) / 0.3))
+}
+
+#[test]
+fn solar_layers_stagger_on_zoom_and_direct_arrival() {
+    for (distance, count) in [(8., 0), (7.8, 1), (7.2, 2), (6.8, 3), (6., 4)] {
+        let layers = solar_layers(distance, 8., 6., 3.);
+        assert_eq!(layers.iter().filter(|v| **v > 0.).count(), count);
+        assert!(layers.windows(2).all(|v| v[0] >= v[1]));
+    }
+    assert_eq!(solar_layers(2., 8., 6., 0.), [0.; 4]);
+    assert_eq!(solar_layers(2., 8., 6., 2.), [1.; 4]);
+    assert_eq!(solar_layers(2., 8., 8., 2.), [1.; 4]);
+}
 
 #[cfg(test)]
 fn plasma_near(distance: f32, active: bool) -> bool {
@@ -488,7 +513,9 @@ pub(crate) fn sync_stellar_lod(
             physical_radius,
         ];
         if (if param(72) > 0.5 {
-            param(73) <= 0. && (param(2) <= 0. || param(36) <= 0. || param(37) <= 0.)
+            param(73) <= 0.
+                && param(1) <= 0.
+                && (param(2) <= 0. || param(36) <= 0. || param(37) <= 0.)
         } else {
             param(1) == 0. && param(2) == 0.
         }) || !distance.is_finite()
@@ -541,6 +568,7 @@ pub(crate) fn sync_stellar_lod(
                 root,
                 proxy,
                 arch_entity,
+                warmup: 0.,
                 geometry,
                 clock: 0.,
                 mesh,
@@ -555,37 +583,58 @@ pub(crate) fn sync_stellar_lod(
             active.geometry = geometry;
         }
         active.clock = emitter.clock;
-        commands
-            .entity(active.proxy)
-            .insert(Transform::from_scale(Vec3::splat(if param(72) > 0.5 {
-                param(71)
-            } else {
-                param(13)
-            })));
-        commands.entity(active.proxy).insert(
-            if (if param(72) > 0.5 { param(73) } else { param(1) }) > 0. {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            },
-        );
-        commands
-            .entity(active.arch_entity)
-            .insert(if param(2) > 0. {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            });
+        let observation = param(72) > 0.5;
+        active.warmup =
+            (active.warmup + time.as_ref().map_or(1.6, |t| t.delta_secs().min(0.1))).min(1.6);
+        let legacy = ((param(56) - distance) / (param(56) - param(57))).clamp(0., 1.);
+        let [corona, arch, plasma, wind] = if observation {
+            solar_layers(distance, param(55), param(57), active.warmup)
+        } else {
+            [legacy; 4]
+        };
+        let volume_on = param(1) > 0. && param(8) > 0. && param(12) > 0. && param(11) > 0.;
+        let plasma = if volume_on { plasma } else { 0. };
+        let wind = if volume_on && param(9) > 0. { wind } else { 0. };
+        let halo = observation && corona * param(73) > 0.;
+        let draw_arch = arch * param(2) * param(36) * param(37) > 0.;
         let mut parameters = emitter.parameters;
-        parameters.x = 1.;
         parameters.z = active.clock;
-        parameters.x *= ((param(56) - distance) / (param(56) - param(57))).clamp(0., 1.);
-        if let Some(mut material) = volumes.get_mut(&active.volume) {
-            material.parameters = parameters;
-            material.tuning = tuning;
-            material.profile = profile;
+        let mut volume_settings = tuning;
+        let mut outer = param(13);
+        if observation {
+            // Reserve the two unused uniform slots for the integration weight and proxy radius.
+            let shell = param(71);
+            let flame = (1. + param(25) + param(26)).min(param(13));
+            outer = shell.max(shell + (flame - shell) * plasma + (param(13) - flame) * wind);
+            volume_settings[18][2] = plasma;
+            volume_settings[18][3] = outer;
+            volume_settings[13][0] = (4. + (param(52) - 4.) * wind).round();
+            parameters.y = wind;
         }
-        if let Some(mut material) = arches.get_mut(&active.arches) {
+        let draw_volume = halo || plasma > 0.;
+        commands.entity(active.proxy).insert(if draw_volume {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        commands.entity(active.arch_entity).insert(if draw_arch {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        if draw_volume {
+            commands
+                .entity(active.proxy)
+                .insert(Transform::from_scale(Vec3::splat(outer)));
+            parameters.x = corona;
+            if let Some(mut material) = volumes.get_mut(&active.volume) {
+                material.parameters = parameters;
+                material.tuning = volume_settings;
+                material.profile = profile;
+            }
+        }
+        if draw_arch && let Some(mut material) = arches.get_mut(&active.arches) {
+            parameters.x = arch;
             material.parameters = parameters;
             material.tuning = tuning;
             material.profile = profile;
