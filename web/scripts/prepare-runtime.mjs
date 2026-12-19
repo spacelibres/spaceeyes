@@ -20,7 +20,8 @@ const shaders = new URL('../public/assets/shaders/', import.meta.url);
 await mkdir(shaders, { recursive: true });
 for(const file of ['solar-lighting.wgsl','solar-material.wgsl'])await copyFile(new URL(`../resources/shaders/${file}`,import.meta.url),new URL(file,shaders));
 await copyFile(new URL('../resources/shaders/ring-particles.wgsl', import.meta.url), new URL('ring-particles.wgsl', shaders));
-await copyFile(new URL('../resources/shaders/stellar.wgsl', import.meta.url), new URL('stellar.wgsl', shaders));
+// Only prepareSolarWind publishes stellar.wgsl. The raw source lacks the
+// Parker functions and would break live previews during WASM compression.
 await mkdir(fonts, { recursive: true });
 await copyFile(fontSource, new URL('FiraMono-subset.ttf', fonts));
 // Locally hosted Noto subsets are fetched only when the script is displayed.

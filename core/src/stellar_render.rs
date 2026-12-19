@@ -608,7 +608,8 @@ pub(crate) fn sync_stellar_lod(
             outer = shell.max(shell + (flame - shell) * plasma + (param(13) - flame) * wind);
             volume_settings[18][2] = plasma;
             volume_settings[18][3] = outer;
-            volume_settings[13][0] = (4. + (param(52) - 4.) * wind).round();
+            // Keep the configured grid fixed. The shader visits only cells
+            // intersecting the current shell, including its partial edge cell.
             parameters.y = wind;
         }
         let draw_volume = halo || plasma > 0.;

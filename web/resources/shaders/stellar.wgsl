@@ -76,26 +76,49 @@ struct PlasmaOutput {
   }
   if(param(74u)<=0.0){out.color=halo; return out;}
  }
- let extent=end-start;
+ // Signed distance along the ray from closest approach. Anchor the grid
+ // to the opaque surface on disc, or the tangent plane off disc. Zooming
+ // clips the grid instead of stretching it between the eye and the proxy.
+ let on_disc=surface_discriminant>=0.0 && param(0u)>0.5 && b<0.0;
+ let anchor=-b-select(0.0,sqrt(max(surface_discriminant,0.0)),on_disc);
+ let tangent=v.eye-ray*b;
+ let impact2=dot(tangent,tangent);
+ let limit=max(outer,param(13u));
+ let half_span=sqrt(max(0.0,limit*limit-impact2));
+ let span=max(0.00001,half_span+anchor+b);
+ let samples=param(52u);
+ let front_count=select(floor(samples*0.5),samples,on_disc);
+ let back_count=max(1.0,samples-front_count);
+ let first=clamp(floor(front_count*(1.0-sqrt(max(0.0,anchor-start)/span))),0.0,front_count);
+ let last=select(front_count+ceil(back_count*sqrt(max(0.0,end-anchor)/span)),samples,on_disc);
+ // Use a continuous, solar-space offset instead of a screen pixel hash.
+ let offset=0.5*param(54u)*sin(dot(tangent,vec3<f32>(17.0,31.0,11.0)));
+
  // Physical transport uses Parker flight time. 3600 model seconds per visual second;
  // flowSpeed=0 freezes the visualization. This is explicitly time-compressed.
  let model_time=parameters.z*param(6u);
  let t=parameters.z;
  let plasma_gain=select(parameters.x,0.18*param(74u),observation);
+ // Tangent rays cross both sides of the hot layer. Compensate their
+ // long optical paths continuously, without changing Parker wind density.
+ let flame_gain=param(24u)*select(1.0,mix(1.0,0.14,smoothstep(0.8,1.04,impact2)),observation);
  let wind_gain=select(parameters.x,0.09*parameters.y,observation)*param(9u);
  let flight_span=select(WIND_TRAVEL[63],profile.data[63].y,profile.data[0].z>0.5);
  var light=vec3<f32>(0.0);
  var transmission=1.0;
  // Hard per-fragment budget: 4..24 samples, at most four noise calls per sample.
- for(var j=0;j<i32(param(52u));j=j+1) {
+ for(var j=i32(first);j<i32(min(last,samples));j=j+1) {
   if(transmission<param(53u)) {break;}
-  let u0=f32(j)/param(52u); let u1=f32(j+1)/param(52u);
-  // Bias integration toward the solar surface without a screen-space expansion.
-  let a=1.0-(1.0-u0)*(1.0-u0); let z=1.0-(1.0-u1)*(1.0-u1);
-  let step=extent*(z-a);
-  // Fixed spatial jitter avoids coherent bands without time-dependent flicker.
-  let jitter=0.5-param(54u)*0.5+param(54u)*hash(vec3<f32>(v.clip.xy,f32(j)));
-  let p=v.eye+ray*(start+extent*mix(a,z,jitter));
+  let k=f32(j)-front_count;
+  let inv=1.0/select(back_count,front_count,k<0.0);
+  let u=k*inv;
+  let w=(k+1.0)*inv;
+  let cell_start=max(start,anchor+span*u*abs(u));
+  let cell_end=min(end,anchor+span*w*abs(w));
+  let step=cell_end-cell_start;
+  if(step<=0.0){continue;}
+  let jitter=0.5+select(offset,-offset,(j%2)==0);
+  let p=v.eye+ray*mix(cell_start,cell_end,jitter);
   let r=length(p); let height=r-1.0;
   if(height>0.0 && r<param(13u)) {
 
@@ -122,7 +145,7 @@ struct PlasmaOutput {
     let relative_emission=physical.x*physical.x*pow(param(51u)/5.0,2.0);
     wind=channels*parcels*wind_gain*pow(relative_emission,param(10u))*(1.0-smoothstep(param(14u),param(13u),r));
    }
-   let density=((flame*param(24u)+base)*plasma_gain+wind)*step*param(8u)*param(12u)*param(1u);
+   let density=((flame*flame_gain+base)*plasma_gain+wind)*step*param(8u)*param(12u)*param(1u);
    let heat=clamp(flame*0.65+exp(-height*35.0)*0.5,0.0,1.0);
    // Front-to-back, premultiplied emission / display extinction.
    let alpha=1.0-exp(-density*param(11u));
