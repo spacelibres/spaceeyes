@@ -37,7 +37,8 @@ fn inspection_fill(p: PbrInput, lit: vec3<f32>, radius: f32) -> vec3<f32> {
     // Indirect bounce retains texture contrast and baked cavity occlusion.
     let diffuse = vec3<f32>(0.30) + 1.30 * max(dot(n, key), 0.0)
         + cool * (0.19 + 0.68 * max(dot(n, rim), 0.0));
-    let bounce = base * diffuse * p.diffuse_occlusion * (1.0 - 0.28 * metal);
+    // Reserve most of the metal response for reflections, not diffuse fill.
+    let bounce = base * diffuse * p.diffuse_occlusion * (1.0 - 0.48 * metal);
 
     // Dielectric reflections stay neutral even on dark paint. Metals tint
     // their reflections. Use the normal mapped surface for grazing highlights.
@@ -45,18 +46,22 @@ fn inspection_fill(p: PbrInput, lit: vec3<f32>, radius: f32) -> vec3<f32> {
     let f0 = mix(vec3<f32>(0.04), base, metal);
     let fresnel = mix(f0, vec3<f32>(1.0), grazing * grazing * grazing * grazing * grazing);
     let reflection = panel(dot(r, key), width) + cool * panel(dot(r, rim), width * 0.6);
-    let specular = fresnel * (0.13 + reflection * mix(3.8, 0.55, rough)) * p.specular_occlusion;
+    let specular = fresnel * (0.13 + reflection * mix(3.1, 0.42, rough)) * p.specular_occlusion;
 
     // Roll off the added light independently from direct solar illumination.
     let peak = max(lit.r, max(lit.g, lit.b));
     let fill = bounce + specular;
-    let headroom = 1.0 / (1.0 + 0.75 * max(fill.r, max(fill.g, fill.b)) + 2.2 * peak);
+    let headroom = 1.0 / (1.0 + 0.75 * max(fill.r, max(fill.g, fill.b)) + 4.0 * peak);
     // A gentle shoulder before the display tonemapper keeps detail in bright
     // foil without clipping individual channels or flattening the dark side.
     let combined = lit + headroom * fill;
     let white = max(combined.r, max(combined.g, combined.b));
-    let excess = max(white - 0.52, 0.0);
-    let mapped = 0.52 + 0.30 * log(1.0 + excess / 0.30);
+    // Unit slope at the knee. Leave room for the Khronos Neutral display
+    // transform, which desaturates very bright input toward white.
+    let knee = 0.34;
+    let shoulder = 0.17;
+    let excess = max(white - knee, 0.0);
+    let mapped = knee + shoulder * log(1.0 + excess / shoulder);
     let exposed = combined * min(1.0, mapped / max(white, 0.001));
     return mix(lit, exposed, proximity);
 }
