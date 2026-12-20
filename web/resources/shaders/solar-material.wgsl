@@ -10,8 +10,50 @@
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100)
 var<uniform> solar_direction: solar_lighting::IncidentLight;
+struct SurfaceResponse {
+    optics: vec4<f32>,
+    haze: vec4<f32>,
+    dusk: vec4<f32>,
+}
 @group(#{MATERIAL_BIND_GROUP}) @binding(101)
-var<uniform> camera_gain: vec4<f32>;
+var<uniform> surface: SurfaceResponse;
+
+// The current Earth cube has RGB only. Soft blue dominance rejects neutral
+// ice and clouds and avoids a hard threshold at mixed coastal texels.
+fn planetary_material(input: PbrInput) -> PbrInput {
+    var p = input;
+    if surface.optics.y <= 0.0 { return p; }
+    var water = 0.0;
+    if surface.optics.w > 0.0 {
+        let c = p.material.base_color.rgb;
+        water = smoothstep(0.008, 0.064, c.b - max(c.r, c.g))
+            * (1.0 - smoothstep(0.19, 0.5, c.g));
+    }
+    p.material.perceptual_roughness = mix(surface.optics.y, 0.31, water);
+    // Water F0 ~ 0.02 in Bevy's 0.16 * reflectance^2 convention.
+    p.material.reflectance = vec3<f32>(mix(surface.optics.z, 0.354, water));
+    return p;
+}
+
+// Single scattering over the visible disk. Bound the slant column at the
+// horizon using a finite spherical layer instead of a divergent 1/cosine.
+fn atmospheric_light(p: PbrInput, lit: vec3<f32>) -> vec3<f32> {
+    let light = solar_direction.radiometry;
+    if surface.haze.w <= 0.0 || light.x <= 0.0 { return lit; }
+    let mu = clamp(dot(p.N, p.V), 0.0, 1.0);
+    let sun = solar_direction.direction.xyz;
+    let altitude = dot(p.N, sun);
+    let width = surface.dusk.w;
+    let daylight = smoothstep(-width, width, altitude);
+    let twilight = 1.0 - smoothstep(0.0, width * 1.7, abs(altitude));
+    let column = 2.0 / (sqrt(mu * mu + 0.012) + mu);
+    let transmittance = exp(-surface.haze.w * column);
+    let cos_theta = dot(sun, p.V);
+    let phase = 0.75 * (1.0 + cos_theta * cos_theta);
+    let tint = mix(surface.haze.rgb, surface.dusk.rgb, twilight);
+    let source = tint * phase * daylight * light.y * light.z * (0.19 + 0.38 * (1.0 - mu));
+    return mix(source, lit, transmittance);
+}
 
 // Analytic studio reflections in camera space. A rough surface reflects a
 // broader, dimmer light. No extra texture fetch or scene light is required.
@@ -59,7 +101,7 @@ fn inspection_fill(p: PbrInput, lit: vec3<f32>, radius: f32) -> vec3<f32> {
     let headroom = 1.0 / (1.0 + 0.75 * max(fill.r, max(fill.g, fill.b)) + 4.0 * peak);
     // A gentle shoulder before the display tonemapper keeps detail in bright
     // foil without clipping individual channels or flattening the dark side.
-    let combined = (lit + headroom * fill) * camera_gain.x;
+    let combined = (lit + headroom * fill) * surface.optics.x;
     let exposed = solar_lighting::filmic_highlights(combined, 0.34, 0.17);
     return mix(lit, exposed, proximity);
 }
@@ -72,8 +114,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if (pbr.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) != 0u {
         out.color = pbr.material.base_color;
     } else {
+        pbr = planetary_material(pbr);
         let lit = solar_lighting::corrected_lighting(pbr, solar_direction);
-        out.color = vec4<f32>(inspection_fill(pbr, lit.rgb, solar_direction.radiometry.w), lit.a);
+        out.color = vec4<f32>(inspection_fill(pbr, atmospheric_light(pbr, lit.rgb), solar_direction.radiometry.w), lit.a);
     }
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;

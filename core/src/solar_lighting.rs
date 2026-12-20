@@ -23,8 +23,57 @@ pub(crate) struct SolarSample {
     #[uniform(100)]
     pub light: IncidentLight,
     #[uniform(101)]
-    pub exposure: Vec4,
+    pub exposure: SurfaceResponse,
 }
+// Binding 101. Effective optical parameters for the visible surface or cloud
+// deck, not measured BRDFs. RGB in linear space, twilight width in sin(elevation).
+#[derive(Reflect, ShaderType, Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SurfaceResponse {
+    // camera gain, perceptual roughness (0 = original material), reflectance, ocean
+    optics: Vec4,
+    // scattering colour and vertical optical depth
+    haze: Vec4,
+    // scattering colour near sunset and twilight width
+    dusk: Vec4,
+}
+
+fn surface_response(id: &str, gain: f32) -> SurfaceResponse {
+    let (rough, reflection, haze, dusk) = match id {
+        "earth" => (0.86, 0.42, [0.16, 0.46, 1., 0.075], [1., 0.32, 0.09, 0.105]),
+        "mars" => (0.94, 0.34, [1., 0.49, 0.23, 0.028], [0.42, 0.61, 1., 0.07]),
+        "venus" => (0.81, 0.38, [1., 0.89, 0.62, 0.16], [1., 0.62, 0.31, 0.17]),
+        "jupiter" => (0.89, 0.33, [1., 0.86, 0.73, 0.046], [1., 0.58, 0.33, 0.055]),
+        "saturn" => (0.87, 0.34, [1., 0.88, 0.61, 0.061], [1., 0.7, 0.41, 0.065]),
+        "uranus" => (0.84, 0.32, [0.5, 0.95, 1., 0.083], [0.41, 0.74, 1., 0.09]),
+        "neptune" => (0.88, 0.33, [0.27, 0.56, 1., 0.071], [0.37, 0.53, 1., 0.085]),
+        "mercury" => (0.96, 0.29, [0.; 4], [0.; 4]),
+        "moon" => (0.99, 0.24, [0.; 4], [0.; 4]),
+        _ => (0., 0., [0.; 4], [0.; 4]),
+    };
+    SurfaceResponse {
+        optics: Vec4::new(gain, rough, reflection, if id == "earth" { 1. } else { 0. }),
+        haze: Vec4::from_array(haze),
+        dusk: Vec4::from_array(dusk),
+    }
+}
+
+#[test]
+fn surface_profiles_isolate_earth_water_airless_rocks_and_original_models() {
+    for id in [
+        "earth", "mars", "venus", "jupiter", "saturn", "uranus", "neptune",
+    ] {
+        let p = surface_response(id, 1.);
+        assert_eq!(p.optics.w > 0., id == "earth");
+        assert!(p.haze.w > 0. && p.dusk.w > 0. && p.optics.y > 0.);
+    }
+    for id in ["moon", "mercury", "sc_iss", "sun", "titan"] {
+        let p = surface_response(id, 0.75);
+        assert_eq!(p.optics.x, 0.75);
+        assert_eq!(p.optics.y > 0., matches!(id, "moon" | "mercury"));
+        assert_eq!((p.haze, p.dusk, p.optics.w), (Vec4::ZERO, Vec4::ZERO, 0.));
+    }
+}
+
 impl MaterialExtension for SolarSample {
     fn fragment_shader() -> ShaderRef {
         "shaders/solar-material.wgsl".into()
@@ -234,7 +283,7 @@ pub(crate) fn sync_solar_materials(
         *ev = 0.;
     }
     let gain = ev.exp2();
-    let exposure_for = |id: &str| Vec4::splat(if focus == Some(id) { gain } else { 1. });
+    let exposure_for = |id: &str| surface_response(id, if focus == Some(id) { gain } else { 1. });
     for binding in &bound {
         active.insert(binding.key);
         let light = *lights
