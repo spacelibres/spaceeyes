@@ -153,9 +153,25 @@ export default function Observatory({
             </option>
           ))}
         </select>
+        {station && (
+          <a
+            className="street-view"
+            href="https://www.google.com/maps/@?api=1&map_action=pano&pano=zChzPIAn4RIAAAQvxgbyEg&heading=213.65&pitch=8.2&fov=90"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span>
+              {t("Google 街景 · 穹顶舱全景", "Google Street View · Cupola")}
+              <small>
+                {t("2017 年实景 · 在新标签页打开", "2017 panorama · Opens in a new tab")}
+              </small>
+            </span>
+            <span aria-hidden="true">↗</span>
+          </a>
+        )}
         <small>
           {station
-            ? t("ISS · 模拟穹顶舱 · 轨道参考系", "ISS · Simulated Cupola · orbital frame")
+            ? t("动态仿真 · 窗外随时间轴变化", "Simulation · Exterior follows the timeline")
             : giant
               ? t("云顶参考面 · 无固体地表", "Cloud tops · no solid surface")
               : t(

@@ -89,6 +89,29 @@
   margin-left: 9px;
   color: color-mix(in srgb, var(--planetOnDark) 46%, var(--surface));
 }
+#site-panel .street-view {
+  float: none;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--primaryOnDark);
+  background: color-mix(in srgb, var(--primaryOnDark) 22%, var(--deep));
+  color: var(--surface);
+  font-weight: bold;
+  text-decoration: none;
+}
+#site-panel .street-view small {
+  display: block;
+  margin-top: 3px;
+  font-weight: normal;
+}
+#site-panel .street-view:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--primaryOnDark) 36%, var(--deep));
+}
 @media (max-width: 580px) {
   .scene-menus .appearance-toggle span {
     display: none;
