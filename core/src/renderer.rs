@@ -1,4 +1,5 @@
 //! Built-in Bevy rendering with resources resolved through the host catalog.
+mod cupola;
 use crate::picking::{PickFrame, PickShape, PickTarget, SharedPickFrame};
 use crate::render_assets::{SharedVisuals, attach_visuals, poll_visuals, world_ready};
 use crate::runtime::SceneObject;
@@ -39,6 +40,7 @@ type FramingNodes<'w, 's> = Query<
 #[derive(Resource)]
 struct OrbitView {
     site: bool,
+    cupola: bool,
     flight_progress: Option<f32>,
     motion: crate::camera_motion::Motion,
     // SDK/UI intentions remain valid when focus moves from the canvas to controls.
@@ -62,6 +64,7 @@ impl Default for OrbitView {
     fn default() -> Self {
         Self {
             site: false,
+            cupola: false,
             motion: crate::camera_motion::Motion::default(),
             host_zoom: crate::camera_motion::Motion::default(),
             input_active: false,
@@ -346,6 +349,7 @@ pub(crate) fn create_browser_app(
                 .after(sync_scene),
         )
         .add_systems(Update, observer_surface_detail.after(attach_visuals))
+        .add_systems(Update, cupola::sync.after(enforce_camera_collision))
         .add_observer(world_ready)
         .add_systems(
             Update,
@@ -821,15 +825,23 @@ fn update_focus(
         if view_changed {
             *orbit = OrbitView {
                 site: true,
+                cupola: site.mode == "nadir",
                 target: Some(id.into()),
                 pitch,
-                distance: if window { 92. } else { 82. },
+                distance: if site.mode == "nadir" {
+                    108.
+                } else if window {
+                    92.
+                } else {
+                    82.
+                },
                 framing_radius_km: state.radius_km,
                 ..default()
             };
             blend.key = Some(key);
             blend.elapsed = blend_duration;
         }
+        orbit.frame = frame;
         settings.origin_km = DVec3::from_array(state.position_km);
         settings.units_per_km = 1. / state.radius_km;
         apply_controlled_input(&mut core, &mut orbit, delta.unwrap_or(1. / 60.));

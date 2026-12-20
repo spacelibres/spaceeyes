@@ -74,21 +74,6 @@
   margin-left: 9px;
   color: color-mix(in srgb, var(--planetOnDark) 46%, var(--surface));
 }
-.station-port {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  background: radial-gradient(
-    ellipse 61% 62%,
-    transparent 76%,
-    #02061144 88%,
-    #080e1a 94%,
-    #506177 94.3%,
-    #192130 95%,
-    #090e19 98%
-  );
-}
 @media (max-width: 580px) {
   .scene-menus .appearance-toggle span {
     display: none;

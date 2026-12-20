@@ -68,7 +68,7 @@ export default function Observatory({
     } else setError(true);
   }
   const modes: Partial<Record<SiteMode, string>> = station
-    ? { nadir: t("俯瞰地球", "Earth limb"), space: t("望向深空", "Deep sky") }
+    ? { nadir: t("七窗穹顶舱", "Cupola"), space: t("自由深空", "Open space") }
     : { horizon: t("地平线", "Horizon"), zenith: t("仰望星空", "Zenith") };
   const live = selected === id && !busy && distance !== undefined;
   return (
@@ -139,7 +139,7 @@ export default function Observatory({
         </select>
         <small>
           {station
-            ? t("模拟舷窗 · 轨道参考系", "Simulated window · orbital frame")
+            ? t("ISS · 模拟穹顶舱 · 轨道参考系", "ISS · Simulated Cupola · orbital frame")
             : giant
               ? t("云顶参考面 · 无固体地表", "Cloud tops · no solid surface")
               : t(

@@ -439,7 +439,6 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
           <PreferencesMenu />
         </div>
       </header>
-      {p.site?.id==="sc_iss" && <div aria-hidden="true" className="station-port"/>}
       {workbenchEnabled && sharing && (
         <section className="share-panel" aria-label="分享场景">
           <button onClick={() => setSharing(false)} aria-label="关闭分享">
