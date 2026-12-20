@@ -23,6 +23,11 @@ pub(crate) struct PickRay {
 // Only the renderer constructs these shapes in non-test builds.
 #[cfg_attr(not(feature = "browser-render"), allow(dead_code))]
 pub(crate) enum PickShape {
+    #[cfg(feature = "browser-render")]
+    Spheroid {
+        ray: PickRay,
+        body: crate::label_visibility::Spheroid,
+    },
     Disc {
         center: [f32; 2],
         radius: f32,
@@ -67,6 +72,14 @@ impl PickFrame {
                     return false;
                 }
                 match target.shape {
+                    #[cfg(feature = "browser-render")]
+                    PickShape::Spheroid { ray, body } => {
+                        use bevy::math::DVec3;
+                        let dir = DVec3::from_array(ray.forward)
+                            + DVec3::from_array(ray.right_half) * (2. * u as f64 - 1.)
+                            + DVec3::from_array(ray.up_half) * (1. - 2. * v as f64);
+                        body.entry(DVec3::from_array(ray.origin), dir).is_some()
+                    }
                     PickShape::Disc { center, radius } => {
                         radius.is_finite()
                             && radius > 0.
@@ -126,6 +139,35 @@ impl PickFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[cfg(feature = "browser-render")]
+    fn saturn_pick_excludes_empty_polar_cap() {
+        let frame = PickFrame {
+            viewport: [1000., 1000.],
+            targets: vec![PickTarget {
+                id: "saturn".into(),
+                depth: 5.,
+                shape: PickShape::Spheroid {
+                    ray: PickRay {
+                        origin: [0., 0., 5.],
+                        forward: [0., 0., -1.],
+                        right_half: [1., 0., 0.],
+                        up_half: [0., 1., 0.],
+                    },
+                    body: crate::label_visibility::Spheroid::new(
+                        bevy::math::DVec3::ZERO,
+                        1.,
+                        bevy::math::DVec3::Y,
+                        crate::runtime::polar_ratio("saturn"),
+                    ),
+                },
+            }],
+        };
+        assert_eq!(frame.pick(0.598, 0.5), Some("saturn"));
+        assert_eq!(frame.pick(0.5, 0.598), None);
+        assert_eq!(frame.pick(0.5, 0.58), Some("saturn"));
+    }
+
     #[test]
     fn ring_ray_handles_perspective_holes_and_offscreen_centers() {
         let ray = PickRay {

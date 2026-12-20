@@ -2809,8 +2809,7 @@ fn draw_annotations(
                 .map(|state| {
                     (
                         id.to_owned(),
-                        DVec3::from_array(state.position_km),
-                        state.radius_km,
+                        crate::label_visibility::Spheroid::body(id, state),
                     )
                 })
         })
@@ -2820,7 +2819,7 @@ fn draw_annotations(
         viewport: viewport.to_array(),
         targets: Vec::new(),
     };
-    fades.retain(|id, _| spheres.iter().any(|(body, _, _)| body == id));
+    fades.retain(|id, _| spheres.iter().any(|(body, _)| body == id));
     let focus_range = core
         .focused_object()
         .and_then(|id| core.object_state_at(id, core.clock().epoch()).ok())
@@ -2936,9 +2935,25 @@ fn draw_annotations(
             pick_frame.targets.push(PickTarget {
                 id: id.to_owned(),
                 depth,
-                shape: PickShape::Disc {
-                    center: pixel.to_array(),
-                    radius: projected_radius.max(12.),
+                shape: match pick_ray {
+                    Some(ray) if projected_radius > 14. && crate::runtime::polar_ratio(id) < 1. => {
+                        PickShape::Spheroid {
+                            ray,
+                            body: crate::label_visibility::Spheroid::new(
+                                position.as_dvec3(),
+                                state.radius_km * settings.units_per_km,
+                                (crate::runtime::display_rotation(state.orientation_wxyz)
+                                    * Vec3::Y)
+                                    .as_dvec3()
+                                    .normalize(),
+                                crate::runtime::polar_ratio(id),
+                            ),
+                        }
+                    }
+                    _ => PickShape::Disc {
+                        center: pixel.to_array(),
+                        radius: projected_radius.max(12.),
+                    },
                 },
             });
         }

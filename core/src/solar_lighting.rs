@@ -153,7 +153,7 @@ fn visible_fraction(s: f64, b: f64, d: f64) -> f64 {
     (1. - (cap(s, x) + cap(b, d - x)) / (std::f64::consts::PI * s * s)).clamp(0., 1.)
 }
 
-type Blocker = (DVec3, f64);
+use crate::label_visibility::Spheroid as Blocker;
 
 fn sunlight_at(observer: DVec3, sun: DVec3, radius: f64, blockers: &[Blocker]) -> IncidentLight {
     let Some(direction) = solar_direction(sun, observer) else {
@@ -164,8 +164,9 @@ fn sunlight_at(observer: DVec3, sun: DVec3, radius: f64, blockers: &[Blocker]) -
     let sine = (radius / distance).clamp(0., 1.);
     let mut visible = 1_f64;
     // Dominant occultation only. Reject off-axis bodies before inverse trig.
-    for &(center, r) in blockers {
-        let v = center - observer;
+    for body in blockers {
+        let v = body.center - observer;
+        let r = body.radius;
         let along = v.dot(ray);
         let range = v.length();
         if along <= 0. || range >= distance || range == 0. {
@@ -175,10 +176,17 @@ fn sunlight_at(observer: DVec3, sun: DVec3, radius: f64, blockers: &[Blocker]) -
         if cross > r * distance + range * radius {
             continue;
         }
+        // The pole stretch makes the central-ray limb exact. Retain the
+        // circular solar disc approximation for the narrow penumbra.
+        let local_v = body.expand(v);
+        let local_ray = body.expand(ray);
         visible = visible.min(visible_fraction(
             sine.asin(),
-            (r / range).min(1.).asin(),
-            cross.atan2(along),
+            (r / local_v.length()).min(1.).asin(),
+            local_v
+                .cross(local_ray)
+                .length()
+                .atan2(local_v.dot(local_ray)),
         ));
         if visible == 0. {
             break;
@@ -285,8 +293,11 @@ pub(crate) fn sync_solar_materials(
         let bodies = blockers.get_or_insert_with(|| {
             core.object_ids()
                 .filter(|id| *id != "sun" && !id.starts_with("sc_"))
-                .filter_map(|id| core.object_state_at(id, core.clock().epoch()).ok())
-                .map(|state| (DVec3::from_array(state.position_km), state.radius_km))
+                .filter_map(|id| {
+                    core.object_state_at(id, core.clock().epoch())
+                        .ok()
+                        .map(|state| Blocker::body(id, state))
+                })
                 .collect::<Vec<_>>()
         });
         let mut light = sample_with(&core, id, bodies);
@@ -489,7 +500,12 @@ mod tests {
                 DVec3::ZERO,
                 DVec3::X * AU_KM,
                 695700.,
-                &[(DVec3::new(angle.cos(), angle.sin(), 0.) * 6800., 6371.)],
+                &[Blocker::new(
+                    DVec3::new(angle.cos(), angle.sin(), 0.) * 6800.,
+                    6371.,
+                    DVec3::Z,
+                    1.,
+                )],
             )
         };
         let limb = (6371_f64 / 6800.).asin();
@@ -502,6 +518,24 @@ mod tests {
     }
 
     #[test]
+    fn saturn_polar_clearance_does_not_trigger_a_false_eclipse() {
+        let light = |axis| {
+            sunlight_at(
+                DVec3::ZERO,
+                DVec3::X * AU_KM,
+                695700.,
+                &[Blocker::new(
+                    DVec3::new(100000., 0., 57000.),
+                    60268.,
+                    axis,
+                    crate::runtime::polar_ratio("saturn"),
+                )],
+            )
+        };
+        assert_eq!(light(DVec3::Z).radiometry.y, 1.);
+        assert_eq!(light(DVec3::Y).radiometry.y, 0.);
+    }
+    #[test]
     fn annular_tangent_and_background_blockers() {
         assert_eq!(visible_fraction(0.01, 0.005, 0.), 0.75);
         assert_eq!(visible_fraction(0.01, 0.01, 0.02), 1.);
@@ -509,7 +543,7 @@ mod tests {
             DVec3::ZERO,
             DVec3::X * AU_KM,
             695700.,
-            &[(DVec3::X * 2. * AU_KM, 2e6)],
+            &[Blocker::new(DVec3::X * 2. * AU_KM, 2e6, DVec3::Z, 1.)],
         );
         assert_eq!(light.radiometry.y, 1.);
     }
