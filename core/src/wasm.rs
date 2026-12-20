@@ -75,6 +75,30 @@ impl WasmCore {
         Ok(())
     }
     #[cfg(feature = "browser-render")]
+    pub fn renderer_observer(
+        &self,
+        mode: &str,
+        latitude: f32,
+        longitude: f32,
+    ) -> Result<(), String> {
+        let mut core = self.lock()?;
+        core.observer = if mode == "orbit" {
+            None
+        } else {
+            Some(crate::observatory::Observer::new(
+                &core, mode, latitude, longitude,
+            )?)
+        };
+        Ok(())
+    }
+    #[cfg(feature = "browser-render")]
+    pub fn renderer_track(&self, x: f32, y: f32, z: f32) -> Result<(), String> {
+        if let Some(observer) = self.lock()?.observer.as_mut() {
+            observer.track = bevy::prelude::Vec3::new(x, z, -y).normalize_or_zero();
+        }
+        Ok(())
+    }
+    #[cfg(feature = "browser-render")]
     pub fn renderer_cinema(&self, enabled: bool) -> Result<(), String> {
         self.lock()?.cinema = enabled;
         Ok(())

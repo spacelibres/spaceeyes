@@ -61,6 +61,8 @@ export interface HostCore extends WasmCoreBinding {
   camera_render_status?(): string;
   pick_object(u: number, v: number): string | undefined;
   renderer_cursor?(u:number,v:number):void;
+  renderer_observer?(mode:string,latitude:number,longitude:number):void;
+  renderer_track?(x:number,y:number,z:number):void;
   renderer_cinema?(enabled:boolean):void;
   renderer_sky_colors?(deep:number,primary:number):void;
   start_renderer(canvas: string): void;
@@ -75,7 +77,10 @@ export interface HostCore extends WasmCoreBinding {
   tdb_to_utc(epoch: number): number;
   register_asset(id: string, path: string, kind: string): void;
 }
+export type SiteMode = "horizon" | "zenith" | "nadir" | "space" | "orbit";
 export type SolarSnapshot = {
+  site?: {id:string;mode:SiteMode;latitude:number;longitude:number};
+  solarDistance?: number;
   performance?: Readonly<Record<string, unknown>>;
   planetPreparation: { ready: number; total: number; failed: number };
   observationMode: "nearby" | "system" | "follow";
@@ -179,6 +184,7 @@ export const workspaceCatalog = solarCatalog
     parentId: body.parentId ?? undefined,
   }));
 export interface WorkspaceRuntime {
+  visit(id:string,mode:SiteMode,latitude:number,longitude:number):Promise<void>;
   setCinema(enabled:boolean):void;
   setPalette(index:number):void;
   setLanguage(language:Language):void;
@@ -564,6 +570,10 @@ export async function createWorkspace(
       );
     state.utc = new Date(core.tdb_to_utc(state.epoch) * 1000).toISOString();
     state.articulation = undefined;
+    state.solarDistance=undefined;
+    if (state.site && (core.focused_object()!==state.site.id ||
+      data.status(state.site.id)?.status!=="ready" ||
+      (state.site.id==="sc_iss" && data.status("earth")?.status!=="ready"))) leaveSite();
     if (state.selected && data) {
       state.parentId = data.parentAt(state.selected, state.epoch) ?? undefined;
       const status = data.status(state.selected);
@@ -586,7 +596,8 @@ export async function createWorkspace(
         ? status.coverage.join(" — ")
         : "无可用覆盖";
       try {
-        JSON.parse(core.state_at(state.selected, state.epoch));
+        const body=JSON.parse(core.state_at(state.selected, state.epoch));
+        if(Array.isArray(body.positionKm)) state.solarDistance=Math.hypot(...body.positionKm);
         const provenance = data
           .provenance(state.selected)
           .findLast((entry) => !entry.url.includes("&type=ori"));
@@ -1282,6 +1293,7 @@ export async function createWorkspace(
             throw new Error("所选时间没有可用星历覆盖");
           }
           lastPublishedEpoch = core.epoch();
+          updateTrack();
           configure();
           } finally {frameMonitor.recordPhase("reloadApply",workClock()-reloadApplyStarted);}
           const selectedUnavailable =
@@ -1361,7 +1373,31 @@ export async function createWorkspace(
       });
     return queue;
   };
+  function leaveSite(){
+    if (!state.site) return;
+    core.renderer_observer?.("orbit",0,0);
+    state.site=undefined;
+  }
+  function updateTrack(){
+    if(state.site?.id!=="sc_iss") return;
+    try {
+      const velocity=data.sourceVelocity("sc_iss", core.epoch());
+      core.renderer_track?.(velocity[0],velocity[1],velocity[2]);
+    } catch { /* Keep last known tangent through short coverage boundaries. */ }
+  }
   const runtime: WorkspaceRuntime = {
+    async visit(id,mode,latitude,longitude){
+      assertLive();
+      if(mode==="orbit"){leaveSite();emit();return;}
+      if(!core.renderer_observer)throw Error("Camera module unavailable");
+      if (state.selected!==id || data.status(id)?.status!=="ready") await runtime.select(id);
+      if(state.selected!==id||state.busy||closed)throw Error("Observation superseded");
+      if (state.observationMode!=="nearby" || core.focused_object()!==id) runtime.focus();
+      core.renderer_observer(mode,latitude,longitude);
+      state.site={id,mode,latitude,longitude};
+      updateTrack();
+      emit();
+    },
     setCinema(enabled) { assertLive(); core.renderer_cinema?.(enabled); },
     setPalette(next) { assertLive(); setPalette(next); },
     setLanguage(next) {
@@ -1383,6 +1419,7 @@ export async function createWorkspace(
     },
     async restoreScene(input) {
       assertLive();
+      leaveSite();
       runtime.cancelSceneRestore();
       const ids = workspaceCatalog.map((body) => body.id);
       const next = parseSceneLink(formatSceneLink(input, ids), ids);
@@ -1563,6 +1600,7 @@ export async function createWorkspace(
     },
     async select(id) {
       assertLive();
+      leaveSite();
       cancelRestore?.();
       observationToken++;
       if (!solarCatalog.some((body) => body.id === id))
@@ -1594,6 +1632,7 @@ export async function createWorkspace(
     },
     focus() {
       assertLive();
+      leaveSite();
       observationToken++;
       if (!state.selected) throw new Error("请先选择对象");
       observe(state.selected, "nearby");
@@ -1611,6 +1650,7 @@ export async function createWorkspace(
     },
     async observation(mode, followId) {
       assertLive();
+      leaveSite();
       const token = ++observationToken;
       const target = state.selected;
       if (!target) throw Error("请先选择观察对象");
@@ -1683,6 +1723,7 @@ export async function createWorkspace(
     },
     overview() {
       assertLive();
+      leaveSite();
       autoOverviewIds.clear();
       cancelRestore?.();
       observationToken++;
@@ -1726,6 +1767,7 @@ export async function createWorkspace(
     },
     view(mode) {
       assertLive();
+      leaveSite();
       if (state.busy) throw Error("场景加载中，请稍后修改视角");
       observationToken++;
       sdk.camera.view(mode);
@@ -1987,6 +2029,7 @@ export async function createWorkspace(
           ) {
             autoOverviewIds.clear();
             for(const item of data.status()) if(item.status==="ready") autoOverviewIds.add(item.id);
+            leaveSite();
             state.selected = "";
             data.retain(sceneIds(core.epoch()));
             configure();
@@ -2041,6 +2084,7 @@ export async function createWorkspace(
               emit();
             });
           } else {
+            updateTrack();
             refreshSelectedOrientation(epoch);
             data.publishAt(epoch);
             for(const id of coverageLabelIds) refreshLabel(id);

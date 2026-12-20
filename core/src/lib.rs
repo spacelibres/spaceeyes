@@ -76,6 +76,8 @@ mod face_texture;
 mod hdr_assets;
 #[cfg(feature = "browser-render")]
 mod observation;
+#[cfg(feature = "browser-render")]
+mod observatory;
 mod orbit_lines;
 mod picking;
 #[cfg(feature = "browser-render")]
@@ -163,6 +165,8 @@ pub struct Core {
     sky_colors: Option<[u32; 2]>,
     #[cfg(feature = "browser-render")]
     cinema: bool,
+    #[cfg(feature = "browser-render")]
+    observer: Option<observatory::Observer>,
     #[cfg(feature = "browser-render")]
     flight_signal: [f32; 4],
     #[cfg(feature = "browser-render")]

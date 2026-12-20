@@ -86,6 +86,7 @@ function harness(initialNullEnvironmentStatus = false, startupSnapshot?:()=>stri
                 ? "null"
                 : JSON.stringify({ phase: "disabled", desiredLod });
           if (property === "renderer_sky_colors") return (...colors:number[]) => skyCalls.push(colors);
+          if (property === "renderer_observer") return () => {};
           if (property === "pick_object") return () => picked;
           if (property === "start_renderer" || property === "stop_renderer")
             return () => {};
@@ -263,6 +264,26 @@ test("model phase resources switch on seek and playback without replacing unchan
    await app.seek(157212063);
    assert.equal(modelCalls("sc_cassini").at(-1)!.spec.assetId,before);
  }finally{await app.dispose();}
+});
+
+test("site camera uses nearby coordinates, exits without losing focus and clears on selection", async () => {
+  const states: SolarSnapshot[] = [];
+  const app = await createWorkspace("#test", s=>states.push(s),new AbortController().signal,{
+    ...harness(), fetch:async input=>new Response(sample(String(input).includes("type=ori")))
+  });
+  try{
+    await app.visit("earth","horizon",45,-90);
+    assert.deepEqual(states.at(-1)?.site,{id:"earth",mode:"horizon",latitude:45,longitude:-90});
+    assert.ok(Number.isFinite(states.at(-1)?.solarDistance));
+    await app.visit("earth","orbit",0,0);
+    assert.equal(states.at(-1)?.site,undefined);
+    assert.equal(states.at(-1)?.selected,"earth");
+    await app.visit("saturn","zenith",90,180);
+    assert.equal(states.at(-1)?.observationMode,"nearby");
+    assert.equal(states.at(-1)?.site?.mode,"zenith");
+    await app.select("earth");
+    assert.equal(states.at(-1)?.site,undefined);
+  }finally{await app.dispose()}
 });
 
 test("scene hit reuses real WASM selection while empty hits do not load and stale hits do not refocus", async () => {

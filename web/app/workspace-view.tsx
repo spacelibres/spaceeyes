@@ -1,4 +1,6 @@
 "use client";
+import Observatory from "./observatory";
+import type {SolarSnapshot,WorkspaceRuntime} from "../lib/solar-workspace";
 import { useCopy, PreferencesMenu } from "./preferences";
 import { CatalogProjection } from "../lib/catalog-projection";
 import {
@@ -57,6 +59,9 @@ export type WorkspaceViewProps = {
   };
   lighting?: "natural" | "shadow" | "flood";
   onLighting?: (mode: "natural" | "shadow" | "flood") => void;
+  site?:SolarSnapshot["site"];
+  solarDistance?:number;
+  onVisit?:(...args:Parameters<WorkspaceRuntime["visit"]>)=>Promise<boolean>;
   fovDegrees: number;
   onFov: (degrees: number) => void;
   onGalaxy: () => void;
@@ -429,8 +434,12 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
             </button>
           </div>
         )}
-        <PreferencesMenu />
+        <div className="scene-menus">
+          {p.active && p.onVisit && <Observatory catalog={p.catalog} visit={p.onVisit} selected={p.selected} site={p.site} distance={p.solarDistance} utc={p.utc} busy={p.busy} epoch={p.epoch}/>}
+          <PreferencesMenu />
+        </div>
       </header>
+      {p.site?.id==="sc_iss" && <div aria-hidden="true" className="station-port"/>}
       {workbenchEnabled && sharing && (
         <section className="share-panel" aria-label="分享场景">
           <button onClick={() => setSharing(false)} aria-label="关闭分享">
@@ -545,8 +554,8 @@ export default function WorkspaceView(p: WorkspaceViewProps) {
               const orbit: Record<string, [number, number]> = {
                 ArrowLeft: [-0.06, 0],
                 ArrowRight: [0.06, 0],
-                ArrowUp: [0, -0.06],
-                ArrowDown: [0, 0.06],
+                ArrowUp: [0, p.site ? 0.06 : -0.06],
+                ArrowDown: [0, p.site ? -0.06 : 0.06],
               };
               if (orbit[event.key]) p.onOrbit?.(...orbit[event.key]);
               else if (event.key === "+" || event.key === "=")

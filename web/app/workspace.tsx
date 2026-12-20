@@ -396,6 +396,9 @@ export default function Workspace() {
         runtime.current = null;
         void current?.dispose();
       }}
+      site={state.site}
+      solarDistance={state.solarDistance}
+      onVisit={async (...args) => Boolean(await action(async value=>{await value.visit(...args);return true;}))}
       onSelect={(id) => action((value) => value.select(id), "push")}
       onCursor={(u,v) => runtime.current?.cursor(u,v)}
       onHitTest={(u,v) => runtime.current?.hitTest(u,v)}

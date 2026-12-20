@@ -38,6 +38,7 @@ type FramingNodes<'w, 's> = Query<
 >;
 #[derive(Resource)]
 struct OrbitView {
+    site: bool,
     flight_progress: Option<f32>,
     motion: crate::camera_motion::Motion,
     // SDK/UI intentions remain valid when focus moves from the canvas to controls.
@@ -60,6 +61,7 @@ struct OrbitView {
 impl Default for OrbitView {
     fn default() -> Self {
         Self {
+            site: false,
             motion: crate::camera_motion::Motion::default(),
             host_zoom: crate::camera_motion::Motion::default(),
             input_active: false,
@@ -343,6 +345,7 @@ pub(crate) fn create_browser_app(
                 .chain()
                 .after(sync_scene),
         )
+        .add_systems(Update, observer_surface_detail.after(attach_visuals))
         .add_observer(world_ready)
         .add_systems(
             Update,
@@ -366,6 +369,48 @@ pub(crate) fn create_browser_app(
         .insert_resource(render_timings);
     crate::frame_budget::install(&mut app, frame_budget);
     app
+}
+
+// A horizon magnifies polygon edges. Share one finer sphere only between
+// active observation sites, leaving background bodies on the catalog mesh.
+fn observer_surface_detail(
+    orbit: Res<OrbitView>,
+    shared: Res<SharedVisuals>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut detail: Local<Option<Handle<Mesh>>>,
+    objects: Query<&SceneObject>,
+    mut children: Query<(&ChildOf, &mut Mesh3d)>,
+) {
+    if !orbit.site && detail.is_none() {
+        return;
+    }
+    let target = if orbit.site {
+        match orbit.target.as_deref() {
+            Some("sc_iss") => Some("earth"),
+            id => id,
+        }
+    } else {
+        None
+    };
+    for (parent, mut mesh) in &mut children {
+        let fine = detail.as_ref() == Some(&mesh.0);
+        if !fine && mesh.0 != shared.mesh {
+            continue;
+        }
+        let Ok(object) = objects.get(parent.parent()) else {
+            continue;
+        };
+        if target == Some(&object.id) && !fine {
+            mesh.0 = detail
+                .get_or_insert_with(|| meshes.add(Sphere::new(1.).mesh().uv(512, 256)))
+                .clone();
+        } else if fine && target != Some(&object.id) {
+            mesh.0 = shared.mesh.clone();
+        }
+    }
+    if !orbit.site {
+        *detail = None;
+    }
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
@@ -603,13 +648,36 @@ fn update_focus(
     }
     core.flight_signal = [0.; 4];
     orbit.flight_progress = None;
+    if core
+        .observer
+        .as_ref()
+        .is_some_and(|site| Some(site.id.as_str()) != core.camera_framing_target())
+    {
+        core.observer = None;
+    }
+    if core.observer.as_ref().is_some_and(|site| {
+        site.id == "sc_iss" && core.object_state_at("earth", core.clock().epoch()).is_err()
+    }) {
+        core.observer = None;
+    }
+    if core.observer.is_none() && orbit.site {
+        *orbit = OrbitView::default();
+        blend.key = None;
+    }
     let old_settings = settings.clone();
-    let key = format!(
-        "{}:{}:{}",
-        core.focused_object().unwrap_or("overview"),
-        core.camera_view(),
-        core.focus_revision()
-    );
+    let key = if let Some(site) = &core.observer {
+        format!(
+            "site:{}:{}:{}:{}",
+            site.id, site.mode, site.latitude, site.longitude
+        )
+    } else {
+        format!(
+            "{}:{}:{}",
+            core.focused_object().unwrap_or("overview"),
+            core.camera_view(),
+            core.focus_revision()
+        )
+    };
     let view_changed = blend.key.as_deref() != Some(key.as_str());
     let zoom_return = orbit.zoom_return && core.focused_object().is_none();
     if view_changed {
@@ -746,6 +814,45 @@ fn update_focus(
     let Ok(state) = core.object_state_at(id, core.clock().epoch()).cloned() else {
         return;
     };
+    if let Some(site) = core.observer.as_ref()
+        && let Some((eye, frame, pitch)) = site.frame(&core, &state)
+    {
+        let window = site.id == "sc_iss";
+        if view_changed {
+            *orbit = OrbitView {
+                site: true,
+                target: Some(id.into()),
+                pitch,
+                distance: if window { 92. } else { 82. },
+                framing_radius_km: state.radius_km,
+                ..default()
+            };
+            blend.key = Some(key);
+            blend.elapsed = blend_duration;
+        }
+        settings.origin_km = DVec3::from_array(state.position_km);
+        settings.units_per_km = 1. / state.radius_km;
+        apply_controlled_input(&mut core, &mut orbit, delta.unwrap_or(1. / 60.));
+        orbit.pitch = orbit
+            .pitch
+            .clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
+        for (mut pose, mut projection) in &mut camera {
+            *pose = Transform::from_translation(eye).with_rotation(
+                frame * Quat::from_rotation_y(orbit.yaw) * Quat::from_rotation_x(orbit.pitch),
+            );
+            if let Projection::Perspective(p) = &mut *projection {
+                p.fov = 2.
+                    * ((orbit.distance.to_radians() * 0.5).tan() / p.aspect_ratio.max(1.)).atan();
+                p.near = if window {
+                    (0.15 * settings.units_per_km) as f32
+                } else {
+                    0.000001
+                };
+                p.far = 10000.;
+            }
+        }
+        return;
+    }
     let distance_km = orbit.distance as f64
         * if orbit.target.as_deref() == Some(id) && orbit.framing_radius_km > 0. {
             orbit.framing_radius_km
@@ -1262,6 +1369,12 @@ fn enforce_camera_collision(
     let local = camera.translation.as_dvec3() / scale;
     let desired = settings.origin_km + DVec3::new(local.x, -local.z, local.y);
     let focus = core.camera_framing_target().map(str::to_owned);
+    // Site changes are cuts. The selected ellipsoid has already been solved
+    // analytically. At the ISS the near plane clears the observer's own hull.
+    let site = orbit.as_ref().is_some_and(|o| o.site);
+    if site {
+        previous.safe_km = None;
+    }
     let start = previous.safe_km.map_or(desired, |safe| {
         if focus.is_some() && focus == previous.focus {
             safe + settings.origin_km - previous.origin_km
@@ -1272,6 +1385,7 @@ fn enforce_camera_collision(
     let mut surfaces = Vec::new();
     let solids: Vec<_> = core
         .object_ids()
+        .filter(|id| !site || Some(*id) != focus.as_deref())
         .filter_map(|id| {
             let body = core.object_state_at(id, core.clock().epoch()).ok()?;
             if let Some(assignment) = core.visual_assignment(id)
@@ -1329,7 +1443,7 @@ fn enforce_camera_collision(
             break;
         }
     }
-    previous.safe_km = Some(safe);
+    previous.safe_km = (!site).then_some(safe);
     previous.origin_km = settings.origin_km;
     previous.focus = focus;
     if safe.distance_squared(desired) > 1e-18 {
@@ -1348,6 +1462,7 @@ fn enforce_camera_collision(
     }
     let desired_inside = core
         .object_ids()
+        .filter(|id| !site || Some(*id) != core.focused_object())
         .filter_map(|id| {
             core.object_state_at(id, core.clock().epoch())
                 .ok()
@@ -1957,6 +2072,10 @@ fn apply_orbit_zoom(orbit: &mut OrbitView, zoom: f32) {
     if zoom == 0. {
         return;
     }
+    if orbit.site {
+        orbit.distance = (orbit.distance * zoom.exp()).clamp(12., 110.);
+        return;
+    }
     let ground = orbit.zoom_ground_distance;
     let altitude = (orbit.distance - ground).max(0.);
     orbit.distance = (ground + altitude * zoom.exp()).clamp(1e-8, 1e12);
@@ -1973,7 +2092,11 @@ fn apply_controlled_input(core: &mut crate::Core, orbit: &mut OrbitView, dt: f32
     let input = core.take_camera_input();
     orbit.input_active |= input != [0.; 3];
     orbit.yaw += input[0];
-    orbit.pitch = orbit_pitch(orbit.pitch, input[1]);
+    orbit.pitch = if orbit.site {
+        orbit.pitch + input[1]
+    } else {
+        orbit_pitch(orbit.pitch, input[1])
+    };
     if input[0] != 0. || input[1] != 0. {
         orbit.rotation_input_active = true;
         orbit.motion.drag([input[0], input[1]], dt);
@@ -2025,7 +2148,11 @@ fn orbit_input(
     };
     orbit.yaw += delta[0];
     orbit.rotation_input_active |= delta[0] != 0. || delta[1] != 0.;
-    orbit.pitch = orbit_pitch(orbit.pitch, delta[1]);
+    orbit.pitch = if orbit.site {
+        orbit.pitch + delta[1]
+    } else {
+        orbit_pitch(orbit.pitch, delta[1])
+    };
     for event in wheel.read().filter(|_| available) {
         let amount = match event.unit {
             MouseScrollUnit::Line => event.y,

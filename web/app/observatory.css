@@ -1,0 +1,103 @@
+.scene-menus,
+.site-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.observatory .appearance-toggle::after {
+  display: none;
+}
+#site-panel,
+.observatory .site-exit {
+  position: fixed;
+  inset: 68px 16px auto auto;
+  margin: 0;
+  background: var(--overlay);
+  color: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--primaryOnDark) 46%, transparent);
+  border-radius: 18px;
+  font:
+    14px/1.55 Arial,
+    sans-serif;
+}
+#site-panel {
+  padding: 18px;
+  width: min(342px, calc(100vw - 32px));
+  max-height: calc(100dvh - 88px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 18px 64px #0005;
+  backdrop-filter: blur(18px);
+  overflow-wrap: anywhere;
+}
+#site-panel:popover-open {
+  display: grid;
+  gap: 12px;
+}
+#site-panel strong {
+  font-size: 18px;
+  margin-right: auto;
+}
+#site-panel :is(button, input, select) {
+  font: inherit;
+  margin: 0;
+  padding: 8px 10px;
+  min-width: 0;
+  color: var(--surface);
+  background: var(--deep);
+  border: 1px solid color-mix(in srgb, var(--primaryOnDark) 38%, transparent);
+  border-radius: 10px;
+}
+#site-panel :is(input, label, select, [data-camera]) {
+  width: 100%;
+}
+#site-panel button {
+  white-space: nowrap;
+}
+#site-panel button:is(:hover, [aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--primaryOnDark) 32%, var(--deep));
+}
+#site-panel button:disabled {
+  opacity: 0.52;
+}
+#site-panel small,
+#site-panel label {
+  color: color-mix(in srgb, var(--surface) 78%, var(--primaryOnDark));
+  font-size: 12px;
+}
+#site-panel article {
+  border-top: 1px solid var(--muted);
+  padding-top: 12px;
+}
+#site-panel a {
+  float: right;
+  margin-left: 9px;
+  color: color-mix(in srgb, var(--planetOnDark) 46%, var(--surface));
+}
+.station-port {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 61% 62%,
+    transparent 76%,
+    #02061144 88%,
+    #080e1a 94%,
+    #506177 94.3%,
+    #192130 95%,
+    #090e19 98%
+  );
+}
+@media (max-width: 580px) {
+  .scene-menus .appearance-toggle span {
+    display: none;
+  }
+  .immersive > header:has(.scene-menus) {
+    padding-inline: 10px;
+    gap: 4px;
+  }
+  .scene-menus {
+    gap: 4px;
+  }
+}
