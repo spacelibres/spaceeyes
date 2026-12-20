@@ -21,6 +21,8 @@ const Preferences = createContext({
   index: 0,
   music: true, effects: true,
   changeSound: (_key:"music"|"effects", _enabled:boolean) => {},
+  constellations:true,
+  changeConstellations: (_value:boolean)=>{},
   cinematic: true,
   changeCinema: (_value:boolean) => {},
   classic: false,
@@ -29,9 +31,9 @@ const Preferences = createContext({
   changeTheme: (_value: number) => {},
 });
 export function useCopy() {
-  const { language, index, classic, cinematic, music, effects } = useContext(Preferences);
+  const { language, index, classic, cinematic, constellations, music, effects } = useContext(Preferences);
   const icon = classic ? "/icon.svg" : `/assets/icon-${index}.svg`;
-  return { language, index, classic, cinematic, music, effects, icon, t: messages[language] };
+  return { language, index, classic, cinematic, constellations, music, effects, icon, t: messages[language] };
 }
 function read(key: string) {
   try {
@@ -50,6 +52,7 @@ function save(key: string, value: string) {
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>("zh-CN");
   const [sound, setSound] = useState({ music:true, effects:true });
+  const [constellations,setConstellations]=useState(true);
   const [cinematic, setCinematic] = useState(true);
   const [classic, setClassic] = useState(false);
   const [index, setIndex] = useState(0);
@@ -63,6 +66,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
           : [navigator.language]),
       ]),
     );
+    setConstellations(read("spaceeyes.constellations")!=="off");
     setSound({ music:read("spaceeyes.music") !== "off", effects:read("spaceeyes.effects") !== "off" });
     setCinematic((read("spaceeyes.camera") ?? (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "standard" : "cinema")) === "cinema");
     setClassic(read("spaceeyes.logo") === "classic");
@@ -84,6 +88,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
         index,
         classic,
         cinematic,
+        constellations,
+        changeConstellations(value){
+          setConstellations(value);
+          save("spaceeyes.constellations", value?"on":"off");
+        },
         ...sound,
         changeSound(key,enabled) {
           setSound(previous => ({...previous,[key]:enabled}));
@@ -120,7 +129,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 }
 
 export function PreferencesMenu() {
-  const { language, index, changeLanguage, changeTheme, classic, changeLogo, cinematic, changeCinema, music, effects, changeSound } =
+  const { language, index, changeLanguage, changeTheme, classic, changeLogo, cinematic, changeCinema, constellations, changeConstellations, music, effects, changeSound } =
     useContext(Preferences);
   const t = messages[language];
   const title = t.language + " · " + t.theme;
@@ -180,6 +189,11 @@ export function PreferencesMenu() {
               </option>
             ))}
           </select>
+        </label>
+        <label className="sky-guide-option">
+          {t.constellations}
+          <input type="checkbox" checked={constellations}
+            onChange={event=>changeConstellations(event.target.checked)} />
         </label>
         <fieldset className="logo-choice">
           <legend>{t.audio[0]}</legend>

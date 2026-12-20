@@ -2846,6 +2846,14 @@ fn only_pending_planets_use_ephemeris_markers() {
     assert!(!pending_planet_marker(true, None));
 }
 
+type AnnotationInput<'w, 's> = (
+    Query<'w, 's, &'static Window>,
+    Res<'w, ButtonInput<MouseButton>>,
+    cupola::CabinView<'w, 's>,
+    Local<'s, crate::sky_guide::StarIndex>,
+    Option<Res<'w, crate::deep_lod::DeepSpaceLod>>,
+);
+
 #[allow(clippy::too_many_arguments)]
 fn draw_annotations(
     telemetry: Option<Res<crate::render_timings::RenderTimings>>,
@@ -2854,11 +2862,7 @@ fn draw_annotations(
     settings: Res<DisplaySettings>,
     picks: Res<RendererPicks>,
     mut lines: ResMut<crate::trajectory_render::TrajectoryBatch>,
-    input: (
-        Query<&Window>,
-        Res<ButtonInput<MouseButton>>,
-        cupola::CabinView,
-    ),
+    input: AnnotationInput,
     mut labels: AnnotationLabels,
     assets: Res<AssetServer>,
     mut label_fonts: Local<std::collections::HashMap<&'static str, Handle<Font>>>,
@@ -2897,7 +2901,7 @@ fn draw_annotations(
         );
         return;
     };
-    let (windows, buttons, cabin) = input;
+    let (windows, buttons, cabin, mut guide_index, sky_lod) = input;
     #[cfg(target_arch = "wasm32")]
     let cursor = {
         let _ = windows;
@@ -3425,11 +3429,26 @@ fn draw_annotations(
     if let Ok(mut frame) = picks.0.lock() {
         *frame = pick_frame;
     }
+    guide_index.annotate(
+        &core,
+        camera,
+        camera_transform,
+        scientific_camera,
+        viewport,
+        cursor.filter(|_| !dragging && hovered.is_none()),
+        sky_lod.as_deref(),
+        &spheres,
+        fits,
+        &mut desired_labels,
+        &mut opacity,
+    );
     if let Some(status) = &mut core.camera_render_status {
         status.hovered_id = hovered;
     }
     for (id, _, _) in &desired_labels {
-        if let Some(alpha) = opacity.get_mut(id) {
+        if !id.starts_with('@')
+            && let Some(alpha) = opacity.get_mut(id)
+        {
             *alpha *= label_layout.opacity(id);
         }
     }

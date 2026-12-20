@@ -63,6 +63,8 @@ export interface HostCore extends WasmCoreBinding {
   renderer_cursor?(u:number,v:number):void;
   renderer_observer?(mode:string,latitude:number,longitude:number):void;
   renderer_track?(x:number,y:number,z:number):void;
+  renderer_sky_guide?(data:string):void;
+  renderer_constellations?(enabled:boolean, language:string):void;
   renderer_cinema?(enabled:boolean):void;
   renderer_sky_colors?(deep:number,primary:number):void;
   start_renderer(canvas: string): void;
@@ -185,6 +187,7 @@ export const workspaceCatalog = solarCatalog
   }));
 export interface WorkspaceRuntime {
   visit(id:string,mode:SiteMode,latitude:number,longitude:number):Promise<void>;
+  setConstellations(enabled:boolean):void;
   setCinema(enabled:boolean):void;
   setPalette(index:number):void;
   setLanguage(language:Language):void;
@@ -227,6 +230,7 @@ export async function createWorkspace(
   options: {
     onStartup?: (phase: string, progress: StartupProgress) => void;
     stellarSettings?: Record<string, number>;
+    constellations?:boolean;
     cinematic?:boolean;
     onCameraFrame?: (frame?: Readonly<Record<string,unknown>>) => void;
     palette?:number;
@@ -715,6 +719,21 @@ export async function createWorkspace(
       .map((body) => body.id),
   );
   let language=options.language??"en";
+  let constellations=options.constellations??true;
+  const updateGuide=()=>core.renderer_constellations?.(constellations,language);
+  updateGuide();
+  let guideRequested=false;
+  function loadGuide(){
+    if (!core.renderer_sky_guide || guideRequested) return;
+    guideRequested=true;
+    void (options.fetch??fetch)("/sky-guide-dr3.json",{signal,priority:"low"})
+      .then(r=>{if(!r.ok)throw Error("Sky guide HTTP "+r.status); return r.text();})
+      .then(text=>{if(!closed && !signal.aborted) core.renderer_sky_guide?.(text);})
+      .catch(error=>{
+        guideRequested=false;
+        if(!closed && !signal.aborted) console.warn("Sky guide unavailable, using NASA Eyes",error);
+      });
+  }
   const labelTexts=new Map<string,string>();
   const modelPhaseKeys=new Map<string,string>();
   const phaseBodies=solarCatalog.filter(body=>eyesModelVariants(body.id).length>0);
@@ -1398,12 +1417,14 @@ export async function createWorkspace(
       updateTrack();
       emit();
     },
+    setConstellations(enabled){assertLive();constellations=enabled;updateGuide();if(enabled && state.starfield.enabled)loadGuide();},
     setCinema(enabled) { assertLive(); core.renderer_cinema?.(enabled); },
     setPalette(next) { assertLive(); setPalette(next); },
     setLanguage(next) {
       assertLive();
       if (next === language) return;
       language = next;
+      updateGuide();
       for (const id of labelTexts.keys()) refreshLabel(id);
     },
     cancelSceneRestore() {
@@ -1569,6 +1590,7 @@ export async function createWorkspace(
     },
     starfield(enabled) {
       assertLive();
+      if(enabled)loadGuide();
       return stars.enable(enabled);
     },
     retryStarfield() {
@@ -1937,6 +1959,7 @@ export async function createWorkspace(
     }
     reportStartup("data");
     emit();
+    if(options.backgroundStars !== false) loadGuide();
     void stars.setLod(0);
     if (options.backgroundStars !== false)
       void stars.enable(true).catch((error) => {

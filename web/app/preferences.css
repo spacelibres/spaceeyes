@@ -129,6 +129,13 @@
 #appearance-panel label:has(:checked) {
   background: color-mix(in srgb, var(--primaryOnDark) 20%, var(--deep));
 }
+#appearance-panel > .sky-guide-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-block: 8px;
+  cursor: pointer;
+}
 #appearance-panel input {
   order: 1;
   margin: 0;

@@ -6,6 +6,24 @@ struct Input { @location(3) source: vec2<f32>, @location(0) position: vec3<f32>,
 struct Output { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) color: vec4<f32> }
 @vertex fn vertex(v: Input) -> Output {
  var out: Output;
+ if (v.source.y>1.5) {
+  out.uv=vec2<f32>(v.uv.y*2.0-1.0,2.0);
+  out.position=vec4<f32>(2.0,2.0,2.0,1.0);
+  out.color=vec4<f32>(0.0);
+  if (observer.w<=0.0) {return out;}
+  let projection=view.clip_from_view*view.view_from_world;
+  var a=projection*vec4<f32>(v.position,0.0);
+  var b=projection*vec4<f32>(v.color.xyz,0.0);
+  if (max(a.w,b.w)<0.001) {return out;}
+  if (a.w<0.001) {a=mix(a,b,(0.001-a.w)/(b.w-a.w));}
+  if (b.w<0.001) {b=mix(b,a,(0.001-b.w)/(a.w-b.w));}
+  let axis=(b.xy/b.w-a.xy/a.w)*view.viewport.zw;
+  let normal=vec2<f32>(-axis.y,axis.x)/max(length(axis),0.00001);
+  let p=mix(a,b,v.uv.x);
+  out.position=vec4<f32>(p.xy+normal*out.uv.x*2.0*p.w/view.viewport.zw,0.0,p.w);
+  out.color=vec4<f32>(0.40,0.65,1.0,0.058*lod.w*observer.w);
+  return out;
+ }
  let relative=v.position-observer.xyz;
  if (v.source.y<0.5 && v.source.x>max(lod.x,lod.y)) {out.position=vec4<f32>(2.0,2.0,2.0,1.0);out.uv=v.uv;out.color=vec4<f32>(0.0);return out;}
  if (dot(relative,relative)<=1e-30) {
@@ -38,6 +56,9 @@ struct Output { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f3
  out.color=vec4<f32>(v.color.rgb,lod.w*visibility*max(bright*particleScale,0.0)*clamp((sqrt(d2)-0.1)/0.9,0.0,1.0));return out;
 }
 @fragment fn fragment(v: Output) -> @location(0) vec4<f32> {
+ if (v.uv.y>1.5) {
+  return vec4<f32>(v.color.rgb*v.color.a*(1.0-smoothstep(0.0,0.78,abs(v.uv.x))),0.0);
+ }
  let r=2.0*length(v.uv-0.5);
  let psf=(exp(-32.0*r*r)+0.08*exp(-5.0*r*r))*(1.0-smoothstep(0.8,1.0,r));
  // Bevy Add uses its premultiplied pipeline: zero alpha preserves the destination.

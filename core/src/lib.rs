@@ -89,6 +89,8 @@ mod ring_texture;
 #[cfg(feature = "browser-render")]
 mod screen_layout;
 #[cfg(feature = "browser-render")]
+mod sky_guide;
+#[cfg(feature = "browser-render")]
 mod sky_render;
 #[cfg(feature = "browser-render")]
 mod solar_lighting;
@@ -165,6 +167,8 @@ pub struct Core {
     sky_colors: Option<[u32; 2]>,
     #[cfg(feature = "browser-render")]
     cinema: bool,
+    #[cfg(feature = "browser-render")]
+    guide: sky_guide::Guide,
     #[cfg(feature = "browser-render")]
     observer: Option<observatory::Observer>,
     #[cfg(feature = "browser-render")]

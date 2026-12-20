@@ -56,7 +56,7 @@ export default function Workspace() {
   const [jump, setJump] = useState("0");
   const [utcJump, setUtcJump] = useState("");
   const runtime = useRef<WorkspaceRuntime | null>(null);
-  const { language, index, cinematic, music, effects } = useCopy();
+  const { language, index, cinematic, constellations, music, effects } = useCopy();
   const audio = useRef<SceneAudio | null>(null);
   useEffect(() => {
     const sound = new SceneAudio();
@@ -77,6 +77,11 @@ export default function Workspace() {
   useEffect(() => {
     audio.current?.configure(music && state.active, effects && state.active);
   }, [music, effects, state.active]);
+  const guide = useRef(constellations);
+  useEffect(() => {
+    guide.current = constellations;
+    runtime.current?.setConstellations(constellations);
+  }, [constellations]);
   const currentCinema = useRef(cinematic);
   useEffect(() => {
     currentCinema.current = cinematic;
@@ -265,6 +270,7 @@ export default function Workspace() {
         },
         controller.current.signal,
         {
+          constellations: guide.current,
           cinematic: currentCinema.current,
           onCameraFrame: frame => audio.current?.frame(frame),
           palette: currentPalette.current,
@@ -279,6 +285,7 @@ export default function Workspace() {
         },
       );
       try {
+        runtime.current.setConstellations(guide.current);
         runtime.current.setCinema(currentCinema.current);
         runtime.current.setPalette(currentPalette.current);
         runtime.current.setLanguage(currentLanguage.current);

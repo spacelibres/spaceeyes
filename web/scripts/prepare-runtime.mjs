@@ -53,7 +53,7 @@ const labelFonts = {
   "labels-Hebrew.ttf": "746fa3f3b182070730a51a0bf79117a63c2341afa53a6cb3a75d682f1850d20c",
   "labels-KR.ttf": "b7f30b12a6527c6ece4d088b46011e899b0383f0f59111e1898ec0b6b128c15c",
   "labels-Latin.ttf": "a578735f5bec3d6bf51a2b09e509371200e886060171f8147796d3a07e0d3307",
-  "labels-SC.ttf": "5ad2682439361505fa4574283af32e80563c02e2a5b1c19d0473fa4a0621c58d",
+  "labels-SC.ttf": "2ff3bbd3a32e7150c547c7ee2d107aa4d56b6a948b1a8209ced0a571767dfca9",
   "labels-Thai.ttf": "17d975505e234e29e955e1e8c176d61f296373ff9f7d21f3f1096ae27c493bd3"
 };
 for (const [file, sha] of Object.entries(labelFonts)) {

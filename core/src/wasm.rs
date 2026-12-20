@@ -99,6 +99,19 @@ impl WasmCore {
         Ok(())
     }
     #[cfg(feature = "browser-render")]
+    pub fn renderer_sky_guide(&self, json: &str) -> Result<(), String> {
+        let data = crate::sky_guide::Catalog::parse(json)?;
+        self.lock()?.guide.catalog = Some(data);
+        Ok(())
+    }
+    #[cfg(feature = "browser-render")]
+    pub fn renderer_constellations(&self, enabled: bool, language: &str) -> Result<(), String> {
+        let mut core = self.lock()?;
+        core.guide.hidden = !enabled;
+        core.guide.language = language.to_owned();
+        Ok(())
+    }
+    #[cfg(feature = "browser-render")]
     pub fn renderer_cinema(&self, enabled: bool) -> Result<(), String> {
         self.lock()?.cinema = enabled;
         Ok(())

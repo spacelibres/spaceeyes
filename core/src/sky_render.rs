@@ -42,6 +42,7 @@ impl Material for SkyMaterial {
 pub(crate) struct SkyLayer {
     key: (String, String),
     revision: u64,
+    calibrated: bool,
     born_seconds: f64,
     mesh: Handle<Mesh>,
     material: Handle<SkyMaterial>,
@@ -63,13 +64,14 @@ pub(crate) fn sync_sky(
     let Ok(camera) = cameras.single() else { return };
     let t = camera.translation.as_dvec3() / settings.units_per_km;
     let p = settings.origin_km + bevy::math::DVec3::new(t.x, -t.z, t.y);
+    let calibrated = core.guide.catalog.is_some();
     let observer = Vec4::new(
         (p.x * 1e-13) as f32,
         (p.z * 1e-13) as f32,
         (-p.y * 1e-13) as f32,
-        0.0,
+        core.guide.opacity(p.length()),
     );
-    let limits = [6.0, 6.4, 6.8, 7.25, 7.58, 7.82, 8.03];
+    let limits = crate::sky_guide::LIMITS;
     let level = lod.as_ref().map_or(6, |l| l.current.min(6)) as usize;
     let threshold = limits[level];
     let now = time.as_ref().map_or(0.0, |t| t.elapsed_secs_f64());
@@ -79,7 +81,7 @@ pub(crate) fn sync_sky(
         if core
             .starfields
             .get(&layer.key)
-            .is_none_or(|v| v.revision != layer.revision)
+            .is_none_or(|v| v.revision != layer.revision || layer.calibrated != calibrated)
         {
             commands.entity(entity).despawn();
             meshes.remove(layer.mesh.id());
@@ -96,10 +98,9 @@ pub(crate) fn sync_sky(
         }
     }
     for (key, layer) in &core.starfields {
-        if existing
-            .iter()
-            .any(|(_, old)| old.key == *key && old.revision == layer.revision)
-        {
+        if existing.iter().any(|(_, old)| {
+            old.key == *key && old.revision == layer.revision && old.calibrated == calibrated
+        }) {
             continue;
         }
         let mut positions = Vec::new();
@@ -107,14 +108,22 @@ pub(crate) fn sync_sky(
         let mut uv = Vec::new();
         let mut source = Vec::new();
         let mut indices = Vec::new();
+        let photometry = core.guide.magnitudes(&layer.spec);
         for (i, p) in layer.spec.positions_km.chunks_exact(3).enumerate() {
             let pos = [
                 (p[0] * 1e-13) as f32,
                 (p[2] * 1e-13) as f32,
                 (-p[1] * 1e-13) as f32,
             ];
+            // Apply the observed G minus catalog magnitude as a flux ratio.
+            // Preserve the distance term and original visibility thresholds.
+            let shift = photometry
+                .and_then(|v| v[i])
+                .map_or(0., |g| f32::from(g) * 0.001 - layer.spec.magnitudes[i]);
             let lum = (301.28f64.ln()
-                - 0.4 * layer.spec.absolute_magnitudes[i] as f64 * std::f64::consts::LN_10)
+                - 0.4
+                    * (layer.spec.absolute_magnitudes[i] + shift) as f64
+                    * std::f64::consts::LN_10)
                 .clamp(-1e30, 1e30) as f32;
             let c = &layer.spec.colors_rgb[i * 3..i * 3 + 3];
             for corner in [[0., 0.], [1., 0.], [1., 1.], [0., 1.]] {
@@ -132,6 +141,22 @@ pub(crate) fn sync_sky(
             }
             let b = i as u32 * 4;
             indices.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
+        }
+        if layer.spec.source.starts_with("NASA Eyes stars.0.bin ")
+            && let Some(catalog) = &core.guide.catalog
+        {
+            // Four vertices per arc. The shader projects both directions so the
+            // stroke stays subpixel at any FOV and uses the sky depth test.
+            for [a, b] in &catalog.edges {
+                let base = positions.len() as u32;
+                for corner in [[0., 0.], [1., 0.], [1., 1.], [0., 1.]] {
+                    positions.push([a[0], a[2], -a[1]]);
+                    colors.push([b[0], b[2], -b[1], 1.]);
+                    uv.push(corner);
+                    source.push([0., 2.]);
+                }
+                indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+            }
         }
         let mut mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
@@ -156,6 +181,7 @@ pub(crate) fn sync_sky(
             SkyLayer {
                 key: key.clone(),
                 revision: layer.revision,
+                calibrated,
                 born_seconds: now,
                 mesh,
                 material,

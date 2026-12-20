@@ -17,3 +17,9 @@ Bevy 0.19.1 的包元数据为 MIT OR Apache-2.0；默认字体和其他依赖�
 ## Fira Mono 标签字体
 
 字体沿用 Bevy 0.19.1 发布包中的 `bevy_text/src/FiraMono-subset.ttf`，原样外置到网页 `/assets/fonts/FiraMono-subset.ttf`，未修改字体字节。来源 https://crates.io/api/v1/crates/bevy_text/0.19.1/download 。字体按 SIL Open Font License 1.1 单独分发，版权为 Mozilla Foundation 和 Telefonica S.A.；完整原文见 [Fira-OFL-1.1.txt](web/public/licenses/Fira-OFL-1.1.txt)，上游 https://github.com/mozilla/Fira/blob/master/LICENSE 。
+
+## Constellations and stellar photometry
+
+- Sky figures and label anchors adapted from [D3-Celestial](https://github.com/ofrohn/d3-celestial/tree/master/data), copyright 2015 Olaf Frohn, [BSD 3-Clause](web/public/licenses/d3-celestial.txt). These are conventional stick figures, not formal IAU boundaries.
+- Mean G magnitudes from [Gaia DR3](https://doi.org/10.1051/0004-6361/202243940), Gaia Collaboration et al. (2023). This work has made use of data from the European Space Agency (ESA) mission [Gaia](https://www.cosmos.esa.int/gaia), processed by the [Gaia Data Processing and Analysis Consortium (DPAC)](https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding for the DPAC has been provided by national institutions, in particular the institutions participating in the Gaia Multilateral Agreement.
+- The offline matching procedure in [prepare-sky-guide.py](tools/prepare-sky-guide.py) associates NASA Eyes directions with Gaia positions propagated from 2016 to 2000 where proper motions are available. It rejects separations of 3 arcsec or more, alternatives within 6 arcsec in the G < 9.5 sample, duplicate candidates and magnitude differences of 1.6 or more. These are estimated associations. The display uses millimagnitudes, null denotes original NASA Eyes photometry.

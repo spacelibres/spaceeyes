@@ -1,5 +1,6 @@
 {
   "zh-CN": {
+    "constellations": "星座与悬停星等",
     "audio": ["声音", "音乐", "音效"],
     "cameraStyles": ["镜头模式", "电影", "标准"],
     "name": "简体中文",
@@ -52,6 +53,7 @@
     ]
   },
   "zh-TW": {
+    "constellations": "星座與懸停星等",
     "audio": ["聲音", "音樂", "音效"],
     "cameraStyles": ["鏡頭模式", "電影", "標準"],
     "name": "繁體中文",
@@ -104,6 +106,7 @@
     ]
   },
   "en": {
+    "constellations": "Constellations & magnitudes",
     "audio": ["Audio", "Music", "Effects"],
     "cameraStyles": ["Camera motion", "Cinematic", "Standard"],
     "name": "English",
@@ -156,6 +159,7 @@
     ]
   },
   "ja": {
+    "constellations": "星座と等級",
     "audio": ["サウンド", "音楽", "効果音"],
     "cameraStyles": ["カメラ動作", "シネマ", "標準"],
     "name": "日本語",
@@ -208,6 +212,7 @@
     ]
   },
   "ko": {
+    "constellations": "별자리 및 등급",
     "audio": ["사운드", "음악", "효과음"],
     "cameraStyles": ["카메라 모드", "시네마", "표준"],
     "name": "한국어",
@@ -260,6 +265,7 @@
     ]
   },
   "es": {
+    "constellations": "Constelaciones y magnitudes",
     "audio": ["Audio", "Música", "Efectos"],
     "cameraStyles": ["Cámara", "Cine", "Estándar"],
     "name": "Español",
@@ -312,6 +318,7 @@
     ]
   },
   "pt": {
+    "constellations": "Constelações e magnitudes",
     "audio": ["Áudio", "Música", "Efeitos"],
     "cameraStyles": ["Câmera", "Cinema", "Padrão"],
     "name": "Português",
@@ -364,6 +371,7 @@
     ]
   },
   "fr": {
+    "constellations": "Constellations et magnitudes",
     "audio": ["Audio", "Musique", "Effets"],
     "cameraStyles": ["Caméra", "Cinéma", "Standard"],
     "name": "Français",
@@ -416,6 +424,7 @@
     ]
   },
   "de": {
+    "constellations": "Sternbilder und Helligkeiten",
     "audio": ["Audio", "Musik", "Effekte"],
     "cameraStyles": ["Kamerafahrt", "Kino", "Standard"],
     "name": "Deutsch",
@@ -468,6 +477,7 @@
     ]
   },
   "it": {
+    "constellations": "Costellazioni e magnitudini",
     "audio": ["Audio", "Musica", "Effetti"],
     "cameraStyles": ["Camera", "Cinema", "Standard"],
     "name": "Italiano",
@@ -520,6 +530,7 @@
     ]
   },
   "ru": {
+    "constellations": "Созвездия и звёздные величины",
     "audio": ["Звук", "Музыка", "Эффекты"],
     "cameraStyles": ["Камера", "Кино", "Стандарт"],
     "name": "Русский",
@@ -572,6 +583,7 @@
     ]
   },
   "ar": {
+    "constellations": "الكوكبات والأقدار النجمية",
     "audio": ["الصوت", "الموسيقى", "المؤثرات"],
     "cameraStyles": ["حركة الكاميرا", "سينمائي", "قياسي"],
     "name": "العربية",
@@ -624,6 +636,7 @@
     ]
   },
   "hi": {
+    "constellations": "तारामंडल और तारकीय परिमाण",
     "audio": ["ऑडियो", "संगीत", "प्रभाव"],
     "cameraStyles": ["कैमरा गति", "सिनेमाई", "मानक"],
     "name": "हिन्दी",
@@ -676,6 +689,7 @@
     ]
   },
   "id": {
+    "constellations": "Rasi dan magnitudo",
     "audio": ["Audio", "Musik", "Efek"],
     "cameraStyles": ["Kamera", "Sinematik", "Standar"],
     "name": "Bahasa Indonesia",
@@ -728,6 +742,7 @@
     ]
   },
   "vi": {
+    "constellations": "Chòm sao và cấp sao",
     "audio": ["Âm thanh", "Nhạc", "Hiệu ứng"],
     "cameraStyles": ["Máy quay", "Điện ảnh", "Tiêu chuẩn"],
     "name": "Tiếng Việt",
@@ -780,6 +795,7 @@
     ]
   },
   "th": {
+    "constellations": "กลุ่มดาวและโชติมาตร",
     "audio": ["เสียง", "ดนตรี", "เอฟเฟกต์"],
     "cameraStyles": ["กล้อง", "ภาพยนตร์", "มาตรฐาน"],
     "name": "ไทย",
@@ -832,6 +848,7 @@
     ]
   },
   "tr": {
+    "constellations": "Takımyıldızlar ve kadirler",
     "audio": ["Ses", "Müzik", "Efektler"],
     "cameraStyles": ["Kamera", "Sinema", "Standart"],
     "name": "Türkçe",
@@ -884,6 +901,7 @@
     ]
   },
   "nl": {
+    "constellations": "Sterrenbeelden en magnitudes",
     "audio": ["Geluid", "Muziek", "Effecten"],
     "cameraStyles": ["Camera", "Filmisch", "Standaard"],
     "name": "Nederlands",
@@ -936,6 +954,7 @@
     ]
   },
   "pl": {
+    "constellations": "Gwiazdozbiory i jasności",
     "audio": ["Dźwięk", "Muzyka", "Efekty"],
     "cameraStyles": ["Kamera", "Kinowa", "Standardowa"],
     "name": "Polski",
@@ -988,6 +1007,7 @@
     ]
   },
   "fa": {
+    "constellations": "صورت‌های فلکی و قدر ستارگان",
     "audio": ["صدا", "موسیقی", "جلوه‌ها"],
     "cameraStyles": ["حرکت دوربین", "سینمایی", "استاندارد"],
     "name": "فارسی",
@@ -1040,6 +1060,7 @@
     ]
   },
   "uk": {
+    "constellations": "Сузір’я і зоряні величини",
     "audio": ["Звук", "Музика", "Ефекти"],
     "cameraStyles": ["Камера", "Кіно", "Стандарт"],
     "name": "Українська",
@@ -1092,6 +1113,7 @@
     ]
   },
   "he": {
+    "constellations": "קבוצות כוכבים ובהירויות",
     "audio": ["שמע", "מוזיקה", "אפקטים"],
     "cameraStyles": ["תנועת מצלמה", "קולנועית", "רגילה"],
     "name": "עברית",
