@@ -41,6 +41,7 @@ type FramingNodes<'w, 's> = Query<
 struct OrbitView {
     site: bool,
     cupola: bool,
+    panorama: bool,
     flight_progress: Option<f32>,
     motion: crate::camera_motion::Motion,
     // SDK/UI intentions remain valid when focus moves from the canvas to controls.
@@ -65,6 +66,7 @@ impl Default for OrbitView {
         Self {
             site: false,
             cupola: false,
+            panorama: false,
             motion: crate::camera_motion::Motion::default(),
             host_zoom: crate::camera_motion::Motion::default(),
             input_active: false,
@@ -830,10 +832,11 @@ fn update_focus(
         if view_changed {
             *orbit = OrbitView {
                 site: true,
-                cupola: site.mode == "nadir",
+                cupola: matches!(site.mode.as_str(), "nadir" | "panorama"),
+                panorama: site.mode == "panorama",
                 target: Some(id.into()),
                 pitch,
-                distance: if site.mode == "nadir" {
+                distance: if matches!(site.mode.as_str(), "nadir" | "panorama") {
                     108.
                 } else if window {
                     92.

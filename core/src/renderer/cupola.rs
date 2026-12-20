@@ -6,7 +6,7 @@ use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology, prelude::*};
 use std::f32::consts::{FRAC_PI_3, TAU};
 
 #[derive(Component)]
-pub(super) struct Cabin;
+pub(super) struct Cabin(bool);
 
 pub(super) fn sync(
     mut commands: Commands,
@@ -15,10 +15,10 @@ pub(super) fn sync(
     server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut cabins: Query<(Entity, &mut Transform), With<Cabin>>,
+    mut cabins: Query<(Entity, &mut Transform, &Cabin)>,
 ) {
     if !orbit.cupola {
-        for (entity, _) in &mut cabins {
+        for (entity, _, _) in &mut cabins {
             commands.entity(entity).despawn();
         }
         return;
@@ -27,13 +27,16 @@ pub(super) fn sync(
     // plane. The angular geometry stays fixed regardless of scene units.
     let pose = Transform::from_rotation(orbit.frame)
         .with_scale(Vec3::splat((0.7 * settings.units_per_km) as f32));
-    if let Ok((_, mut current)) = cabins.single_mut() {
-        *current = pose;
-        return;
+    if let Ok((entity, mut current, cabin)) = cabins.single_mut() {
+        if cabin.0 == orbit.panorama {
+            *current = pose;
+            return;
+        }
+        commands.entity(entity).despawn();
     }
     let cabin = commands
         .spawn((
-            Cabin,
+            Cabin(orbit.panorama),
             pose,
             Mesh3d(meshes.add(build())),
             MeshMaterial3d(materials.add(StandardMaterial {
@@ -48,7 +51,11 @@ pub(super) fn sync(
     // loading. A failed request never replaces the cabin with a placeholder.
     commands
         .entity(cabin)
-        .insert(PendingPhoto(server.load("cupola-iss042e099123.jpg")));
+        .insert(PendingPhoto(server.load(if orbit.panorama {
+            "cupola-local.webp"
+        } else {
+            "cupola-iss042e099123.jpg"
+        })));
 }
 
 #[derive(Component)]
@@ -57,11 +64,29 @@ pub(super) struct PendingPhoto(Handle<Image>);
 pub(super) fn install_photo(
     mut commands: Commands,
     server: Res<AssetServer>,
-    pending: Query<(Entity, &PendingPhoto)>,
+    pending: Query<(Entity, &PendingPhoto, &Cabin)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    for (parent, photo) in &pending {
+    for (parent, photo, cabin) in &pending {
+        if cabin.0 && server.is_loaded_with_dependencies(photo.0.id()) {
+            // Swap the opaque shell atomically. Transparent pixels must see
+            // the simulation directly, including during changes of viewpoint.
+            commands
+                .entity(parent)
+                .insert((
+                    Mesh3d(meshes.add(panorama_mesh())),
+                    MeshMaterial3d(materials.add(StandardMaterial {
+                        base_color_texture: Some(photo.0.clone()),
+                        alpha_mode: AlphaMode::Mask(0.5),
+                        unlit: true,
+                        cull_mode: None,
+                        ..default()
+                    })),
+                ))
+                .remove::<PendingPhoto>();
+            continue;
+        }
         if server.is_loaded_with_dependencies(photo.0.id()) {
             commands.spawn((
                 ChildOf(parent),
@@ -82,6 +107,24 @@ pub(super) fn install_photo(
         }
         commands.entity(parent).remove::<PendingPhoto>();
     }
+}
+
+// Muninn 22.5s. Map the optical axis of the central window to nadir.
+// The UV primitive uses +Z at the pole and +X at the longitude seam.
+fn panorama_mesh() -> Mesh {
+    let mut mesh = Sphere::new(1.).mesh().uv(192, 96);
+    let rotation = Quat::from_rotation_x(-std::f32::consts::PI * (1. - 230. / 700.))
+        * Quat::from_rotation_y(std::f32::consts::TAU * (660. / 1400. - 0.5));
+    for attribute in [Mesh::ATTRIBUTE_POSITION, Mesh::ATTRIBUTE_NORMAL] {
+        if let Some(bevy::mesh::VertexAttributeValues::Float32x3(values)) =
+            mesh.attribute_mut(attribute)
+        {
+            for v in values {
+                *v = (rotation * Vec3::new(-v[1], v[2], v[0])).to_array();
+            }
+        }
+    }
+    mesh
 }
 
 #[derive(Default)]
@@ -447,6 +490,21 @@ fn build() -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn central_window_faces_earth_with_closed_panorama_seam() {
+        let mesh = panorama_mesh();
+        let points = mesh
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .unwrap()
+            .as_float3()
+            .unwrap();
+        for row in points.chunks_exact(193) {
+            assert!(Vec3::from(row[0]).distance(row[192].into()) < 0.00001);
+        }
+        assert!(Vec3::from(points[32 * 193 + 91]).dot(Vec3::NEG_Y) > 0.999);
+    }
+
     #[test]
     fn seven_openings_and_enclosed_equipment_bay() {
         let mesh = build();

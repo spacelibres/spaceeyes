@@ -7,6 +7,16 @@
 .observatory .appearance-toggle::after {
   display: none;
 }
+.observatory .site-credit {
+  position: fixed;
+  right: 16px;
+  top: 120px;
+  padding: 3px 8px;
+  color: var(--surface);
+  background: var(--overlay);
+  border-radius: 8px;
+  pointer-events: none;
+}
 #site-panel,
 .observatory .site-exit {
   position: fixed;

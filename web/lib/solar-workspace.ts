@@ -77,7 +77,7 @@ export interface HostCore extends WasmCoreBinding {
   tdb_to_utc(epoch: number): number;
   register_asset(id: string, path: string, kind: string): void;
 }
-export type SiteMode = "horizon" | "zenith" | "nadir" | "space" | "orbit";
+export type SiteMode = "horizon" | "zenith" | "nadir" | "panorama" | "space" | "orbit";
 export type SolarSnapshot = {
   site?: {id:string;mode:SiteMode;latitude:number;longitude:number};
   solarDistance?: number;

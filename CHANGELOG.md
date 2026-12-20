@@ -2,6 +2,12 @@
 
 每个迭代版本记录新增能力、验证结果及未完成边界。版本属于当前迭代，不表示修改同名历史分支。
 
+## 网页0.0.155、核心0.0.93 — ISS 实拍全景本地预览
+
+- 本机观测台检测到未纳入版本控制的 web/public/assets/cupola-local.webp 时提供实拍穹顶舱。采用 [© ESA–M. Wandt, Muninn](https://www.esa.int/ESA_Multimedia/Videos/2024/02/Cupola_in_360_Muninn) 约 22.5 秒的静帧，七窗透明，窗外继续使用轨道仿真。原片与贴图未发布，授权待确认。模型和自由深空保留。
+- Rust 1.99 的 Clippy 在原有 starfield.rs 报警，按 CI 的 1.96.0 重跑格式、测试、Clippy、发布 WASM、资源与压缩检查通过。平台与验证 263、WASM 集成 18、网页单测 182、网页集成 84、原生渲染 193 项及类型检查通过。Next.js 首次提示安全风险，重试构建通过，依赖升级待处理。
+- 本地浏览器验证进入、转头、中央窗、侧窗和时间播放。舱内人物静止，近处云层仍较模糊。未测手机、GPU 耗时、全量星历及远端 CI。
+
 ## 网页0.0.154、核心0.0.92 — ISS 仿真舱内实拍贴图
 
 - 使用 [NASA Expedition 42 实拍 ISS042E099123](https://images.nasa.gov/details/iss042e099123)（2015-01-04，图片来源 NASA，https://images-assets.nasa.gov/image/iss042e099123/iss042e099123~large.jpg）映射窗框、设备区和工作电脑。七窗通视与动态轨道外景保留。单视角照片按部件复用，部分纹理重复，电脑屏幕是静态照片，未使用 Google 街景或还原全舱全景。

@@ -29,7 +29,7 @@ impl Observer {
                     | "uranus"
                     | "neptune"
             ),
-            "nadir" | "space" => {
+            "nadir" | "panorama" | "space" => {
                 id == "sc_iss" && core.object_state_at("earth", core.clock().epoch()).is_ok()
             }
             _ => false,

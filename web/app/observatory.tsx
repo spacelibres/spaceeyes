@@ -67,8 +67,21 @@ export default function Observatory({
         ?.focus({ preventScroll: true });
     } else setError(true);
   }
+  const [preview, setPreview] = useState(false);
+  useEffect(() => {
+    if (!station || !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) return;
+    const controller = new AbortController();
+    void fetch("/assets/cupola-local.webp", { method: "HEAD", signal: controller.signal })
+      .then(response => {
+        if (response.ok && response.headers.get("content-type")?.startsWith("image/webp"))
+          setPreview(true);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [station]);
   const modes: Partial<Record<SiteMode, string>> = station
-    ? { nadir: t("七窗穹顶舱", "Cupola"), space: t("自由深空", "Open space") }
+    ? { ...(preview ? { panorama: t("实拍穹顶舱", "Photo Cupola"), nadir: t("模型", "Model") }
+          : { nadir: t("七窗穹顶舱", "Cupola") }), space: t("自由深空", "Open space") }
     : { horizon: t("地平线", "Horizon"), zenith: t("仰望星空", "Zenith") };
   const live = selected === id && !busy && distance !== undefined;
   return (
@@ -99,6 +112,9 @@ export default function Observatory({
         </svg>
         <span>{title}</span>
       </button>
+      {site?.mode === "panorama" && (
+        <small className="site-credit">© ESA–M. Wandt · Muninn · {t("窗外仿真", "Simulated exterior")}</small>
+      )}
       {site && (
         <button
           className="site-exit"
@@ -197,6 +213,10 @@ export default function Observatory({
           </a>
           {sites[id][zh ? 0 : 1]}
         </article>
+        {station && preview && <small>
+          <a href="https://www.esa.int/ESA_Multimedia/Videos/2024/02/Cupola_in_360_Muninn" target="_blank" rel="noreferrer">© ESA–M. Wandt · Muninn ↗</a>
+          {t("实拍舱内静帧，窗外为动态仿真。", "Still panorama with a simulated exterior.")}
+        </small>}
         {station && <small>
           {t("舱内部件使用实拍贴图，窗外为仿真。","Photographic cabin details with simulated exterior.")}
           <a href="https://images.nasa.gov/details/iss042e099123" target="_blank" rel="noreferrer">NASA · ISS042E099123 ↗</a>
