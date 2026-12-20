@@ -9,8 +9,13 @@
 }
 .observatory .site-credit {
   position: fixed;
-  right: 16px;
-  top: 120px;
+  right: max(16px, env(safe-area-inset-right));
+  top: calc(120px + env(safe-area-inset-top));
+  max-width: calc(100vw - 32px - env(safe-area-inset-right) - env(safe-area-inset-left));
+  box-sizing: border-box;
+  white-space: normal;
+  letter-spacing: normal;
+  font: 12px/1.4 Arial, sans-serif;
   padding: 3px 8px;
   color: var(--surface);
   background: var(--overlay);
@@ -20,7 +25,7 @@
 #site-panel,
 .observatory .site-exit {
   position: fixed;
-  inset: 68px 16px auto auto;
+  inset: calc(68px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) auto auto;
   margin: 0;
   background: var(--overlay);
   color: var(--surface);
