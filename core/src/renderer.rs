@@ -837,7 +837,7 @@ fn update_focus(
                 target: Some(id.into()),
                 pitch,
                 distance: if matches!(site.mode.as_str(), "nadir" | "panorama") {
-                    108.
+                    78.
                 } else if window {
                     92.
                 } else {
@@ -2854,7 +2854,11 @@ fn draw_annotations(
     settings: Res<DisplaySettings>,
     picks: Res<RendererPicks>,
     mut lines: ResMut<crate::trajectory_render::TrajectoryBatch>,
-    input: (Query<&Window>, Res<ButtonInput<MouseButton>>),
+    input: (
+        Query<&Window>,
+        Res<ButtonInput<MouseButton>>,
+        cupola::CabinView,
+    ),
     mut labels: AnnotationLabels,
     assets: Res<AssetServer>,
     mut label_fonts: Local<std::collections::HashMap<&'static str, Handle<Font>>>,
@@ -2893,7 +2897,7 @@ fn draw_annotations(
         );
         return;
     };
-    let (windows, buttons) = input;
+    let (windows, buttons, cabin) = input;
     #[cfg(target_arch = "wasm32")]
     let cursor = {
         let _ = windows;
@@ -2984,6 +2988,26 @@ fn draw_annotations(
     let solar_overview =
         crate::label_visibility::solar_overview(core.focused_object(), *near_focus);
     let mut depths = std::collections::HashMap::new();
+    // UI overlays bypass the depth buffer. Test the same cabin direction
+    // before admitting markers, label anchors or their picking targets.
+    let through = cabin
+        .0
+        .single()
+        .ok()
+        .map(|(pose, aperture)| cupola::view(pose, aperture, &cabin.1));
+    let fits = |origin: Vec2, size: Vec2| {
+        through.as_ref().is_none_or(|open| {
+            let steps = (size.x / 8.).ceil().max(1.) as usize;
+            (0..=steps).all(|i| {
+                [0., 0.5, 1.].into_iter().all(|v| {
+                    let p = origin + size * Vec2::new(i as f32 / steps as f32, v);
+                    camera
+                        .viewport_to_world(camera_transform, p)
+                        .is_ok_and(|ray| open(*ray.direction))
+                })
+            })
+        })
+    };
     let mut marker_nodes = std::collections::HashMap::new();
     label_layout.priorities.clear();
     let mut visible_objects = std::collections::HashSet::new();
@@ -3075,6 +3099,13 @@ fn draw_annotations(
         if !crate::label_visibility::marker_projection_valid(projected_radius) {
             continue;
         }
+        if through
+            .as_ref()
+            .is_some_and(|open| !open(position - camera_transform.translation()))
+            || !fits(pixel - Vec2::splat(3.), Vec2::splat(6.))
+        {
+            continue;
+        }
         visible_objects.insert(id.to_owned());
         {
             let depth = camera_transform.translation().distance(position);
@@ -3129,8 +3160,11 @@ fn draw_annotations(
         } else {
             (5., Color::srgba(0.8, 0.88, 0.96, opacity))
         };
+        if emissive.is_some() && !fits(pixel - Vec2::splat(7.), Vec2::splat(14.)) {
+            continue;
+        }
         marker_nodes.insert(id.to_owned(), (pixel, size, color));
-        if emissive.is_some() {
+        if emissive.is_some() && fits(pixel - Vec2::splat(15.), Vec2::splat(30.)) {
             marker_nodes.insert(
                 format!("{id}:halo"),
                 (
@@ -3356,8 +3390,19 @@ fn draw_annotations(
         .collect();
     label_layout.delta_secs = time.delta_secs();
     label_layout.hovered = hovered.clone();
-    let desired_labels =
+    let mut desired_labels =
         label_layout.place(desired_labels, viewport, priority, &measured, &alive_labels);
+    if through.is_some() {
+        desired_labels.retain(|(id, text, anchor)| {
+            fits(
+                crate::screen_layout::label_origin(id, *anchor),
+                measured
+                    .get(id)
+                    .copied()
+                    .unwrap_or_else(|| crate::screen_layout::label_size(text)),
+            )
+        });
+    }
     for (id, text, anchor) in &desired_labels {
         if !label_layout.interactive(id) || opacity.get(id).copied().unwrap_or(0.) < 0.5 {
             continue;

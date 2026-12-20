@@ -75,6 +75,7 @@ pub(super) fn install_photo(
             commands
                 .entity(parent)
                 .insert((
+                    Aperture(photo.0.clone()),
                     Mesh3d(meshes.add(panorama_mesh())),
                     MeshMaterial3d(materials.add(StandardMaterial {
                         base_color_texture: Some(photo.0.clone()),
@@ -109,12 +110,77 @@ pub(super) fn install_photo(
     }
 }
 
+#[derive(Component)]
+pub(super) struct Aperture(Handle<Image>);
+
+pub(super) type CabinView<'w, 's> = (
+    Query<'w, 's, (&'static GlobalTransform, Option<&'static Aperture>), With<Cabin>>,
+    Res<'w, Assets<Image>>,
+);
+
+fn panorama_rotation() -> Quat {
+    Quat::from_rotation_x(-std::f32::consts::PI * (1. - 230. / 700.))
+        * Quat::from_rotation_y(TAU * (660. / 1400. - 0.5))
+}
+
+fn panorama_uv(direction: Vec3) -> Vec2 {
+    let p = panorama_rotation().inverse() * direction;
+    Vec2::new(
+        ((-p.x).atan2(p.z) / TAU).rem_euclid(1.),
+        p.y.clamp(-1., 1.).acos() / std::f32::consts::PI,
+    )
+}
+
+// Intersect the ray with the recessed inner lips of the model windows.
+fn model_open(d: Vec3) -> bool {
+    if d.y < 0. && d.xz().length() * 0.65 < -d.y * 0.365 {
+        return true;
+    }
+    let outward = (0..6)
+        .map(|i| d.dot(Quat::from_rotation_y(i as f32 * FRAC_PI_3) * Vec3::NEG_Z))
+        .fold(0_f32, f32::max);
+    let slope = 0.47 / 0.8;
+    let denom = outward - slope * d.y;
+    if denom <= 0. {
+        return false;
+    }
+    let normal = Vec2::new(-0.8, 0.47).normalize();
+    let offset = normal * -0.045;
+    let t = (0.47 + offset.x + slope * (0.61 - offset.y)) / denom;
+    let v = (t * d.y + 0.61 - offset.y) / 0.8;
+    let lateral = (d.xz().length_squared() - outward * outward).max(0.).sqrt() * t;
+    (0.1..0.87).contains(&v) && lateral < 0.778 * 0.47 * (1. + v) / 3f32.sqrt()
+}
+
+pub(super) fn view<'a>(
+    pose: &GlobalTransform,
+    aperture: Option<&Aperture>,
+    images: &'a Assets<Image>,
+) -> impl Fn(Vec3) -> bool + use<'a> {
+    let inverse = pose.rotation().inverse();
+    let image = aperture.map(|a| images.get(&a.0));
+    move |ray| {
+        let local = inverse * ray.normalize_or_zero();
+        match image {
+            None => model_open(local),
+            Some(None) => false,
+            Some(Some(img)) => {
+                let uv = panorama_uv(local);
+                let p = (uv * img.size().as_vec2())
+                    .as_uvec2()
+                    .min(img.size() - UVec2::ONE);
+                img.pixel_bytes(p.extend(0))
+                    .is_ok_and(|rgba| rgba.get(3).is_some_and(|a| *a < 128))
+            }
+        }
+    }
+}
+
 // Muninn 22.5s. Map the optical axis of the central window to nadir.
 // The UV primitive uses +Z at the pole and +X at the longitude seam.
 fn panorama_mesh() -> Mesh {
     let mut mesh = Sphere::new(1.).mesh().uv(192, 96);
-    let rotation = Quat::from_rotation_x(-std::f32::consts::PI * (1. - 230. / 700.))
-        * Quat::from_rotation_y(std::f32::consts::TAU * (660. / 1400. - 0.5));
+    let rotation = panorama_rotation();
     for attribute in [Mesh::ATTRIBUTE_POSITION, Mesh::ATTRIBUTE_NORMAL] {
         if let Some(bevy::mesh::VertexAttributeValues::Float32x3(values)) =
             mesh.attribute_mut(attribute)
@@ -490,6 +556,32 @@ fn build() -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aperture_projection_matches_mesh_and_rejects_cabin_walls() {
+        assert!(!model_open(Vec3::Y));
+        assert!(model_open(Vec3::NEG_Y));
+        for i in 0..6 {
+            let r = Quat::from_rotation_y(i as f32 * FRAC_PI_3);
+            assert!(model_open(r * Vec3::new(0., -0.5, -1.)));
+            assert!(!model_open(r * Vec3::new(0.57, -0.5, -1.)));
+        }
+        let mesh = panorama_mesh();
+        for (index, point) in mesh
+            .attribute(Mesh::ATTRIBUTE_POSITION)
+            .unwrap()
+            .as_float3()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let (x, y) = (index % 193, index / 193);
+            if x > 0 && x < 192 && y > 0 && y < 96 {
+                let uv = panorama_uv(Vec3::from(*point));
+                assert!(uv.distance(Vec2::new(x as f32 / 192., y as f32 / 96.)) < 0.00001);
+            }
+        }
+    }
 
     #[test]
     fn central_window_faces_earth_with_closed_panorama_seam() {
