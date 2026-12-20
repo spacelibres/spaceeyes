@@ -403,6 +403,19 @@ fn photo_mesh() -> Mesh {
             photo.patch([a, b, ring(b), ring(a)], [p, r, s, q], 1.8);
         }
     }
+    // Inset equipment faces behind the hatch, from the same cabin photograph.
+    for (col, pixels) in [
+        [[18., 275.], [112., 278.], [80., 408.], [8., 401.]],
+        [[337., 264.], [530., 275.], [508., 418.], [322., 417.]],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let p = Vec3::Y * 1.716 + Vec3::X * (col as f32 * 0.327 - 0.1635);
+        let x = Vec3::X * 0.149;
+        let z = Vec3::Z * 0.235;
+        photo.patch([p - x - z, p + x - z, p + x + z, p - x + z], pixels, 1.8);
+    }
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
@@ -415,6 +428,7 @@ fn photo_mesh() -> Mesh {
 
 #[derive(Default)]
 struct Hull {
+    indices: Vec<u32>,
     points: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
 }
@@ -425,15 +439,19 @@ const LIGHT: u32 = 0xc8d2d4;
 const BLUE: u32 = 0x2684bd;
 const AMBER: u32 = 0xf6ab48;
 impl Hull {
-    fn quad(&mut self, p: [Vec3; 4], ink: u32, level: f32) {
+    fn vertex(&mut self, v: Vec3, ink: u32, level: f32) {
         let rgb = Color::srgb_u8((ink >> 16) as u8, (ink >> 8) as u8, ink as u8).to_linear();
-        for i in [0, 1, 2, 0, 2, 3] {
-            let v = p[i];
-            let gain = level * (0.74 - 0.19 * v.x - 0.17 * v.y).max(0.24);
-            self.points.push(v.to_array());
-            self.colors
-                .push([rgb.red * gain, rgb.green * gain, rgb.blue * gain, 1.]);
+        let gain = level * (0.74 - 0.19 * v.x - 0.17 * v.y).max(0.24);
+        self.points.push(v.to_array());
+        self.colors
+            .push([rgb.red * gain, rgb.green * gain, rgb.blue * gain, 1.]);
+    }
+    fn quad(&mut self, p: [Vec3; 4], ink: u32, level: f32) {
+        let start = self.points.len() as u32;
+        for v in p {
+            self.vertex(v, ink, level);
         }
+        self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
     }
     fn band<const N: usize>(&mut self, a: [Vec3; N], b: [Vec3; N], ink: u32, level: f32) {
         for i in 0..N {
@@ -441,24 +459,90 @@ impl Hull {
             self.quad([a[i], a[j], b[j], b[i]], ink, level);
         }
     }
-    // Cylindrical rails, wire looms and captive bolt heads with baked cabin lighting.
+    // Shared rings keep the curved hardware smooth without extra draw calls.
     fn tube(&mut self, a: Vec3, b: Vec3, r: f32, ink: u32) {
         let axis = (b - a).normalize();
-        let u = axis.any_orthonormal_vector() * r;
+        let u = axis.any_orthonormal_vector();
         let v = axis.cross(u);
-        let rim = |i| {
-            let (s, c) = (TAU * i as f32 / 10.).sin_cos();
-            u * c + v * s
-        };
-        for i in 0..10 {
-            let p = rim(i);
-            let q = rim(i + 1);
+        let start = self.points.len() as u32;
+        let n = if r < 0.01 { 8 } else { 16 };
+        let key = Vec3::new(-0.45, -0.72, 0.52);
+        for i in 0..n {
+            let (s, c) = (TAU * i as f32 / n as f32).sin_cos();
+            let normal = u * c + v * s;
+            let highlight = normal.dot(key).max(0.);
+            let light = 0.28 + 0.65 * highlight + 0.85 * highlight.powi(10);
+            self.vertex(a + normal * r, ink, light);
+            self.vertex(b + normal * r, ink, light);
+            let j = start + i * 2;
+            let k = start + (i + 1) % n * 2;
+            self.indices.extend([j, k, k + 1, j, k + 1, j + 1]);
+            if i > 0 && i + 1 < n {
+                self.indices.extend([start, k, j, start + 1, j + 1, k + 1]);
+            }
+        }
+    }
+
+    fn fastener(&mut self, p: Vec3, n: Vec3) {
+        self.tube(p, p + n * 0.005, 0.009, SEAL);
+        self.tube(p + n * 0.005, p + n * 0.008, 0.0065, LIGHT);
+        self.tube(p + n * 0.008, p + n * 0.009, 0.003, SEAL);
+    }
+
+    fn loom(&mut self, a: Vec3, mid: Vec3, b: Vec3, r: f32, ink: u32) {
+        let mut prev = a;
+        for i in 1..=12 {
+            let t = i as f32 / 12.;
+            let next = a.lerp(mid, t).lerp(mid.lerp(b, t), t);
+            let overlap = (next - prev).normalize() * r * 0.22;
+            self.tube(prev - overlap, next + overlap, r, ink);
+            if i == 4 || i == 9 {
+                self.tube(prev, prev.lerp(next, 0.38), r * 1.34, LIGHT);
+            }
+            prev = next;
+        }
+    }
+
+    fn window_id(&mut self, p: Vec3, x: Vec3, y: Vec3, n: Vec3, side: usize) {
+        self.plate(p, x * 0.039, y * 0.014, n * 0.002, LIGHT);
+        let face = p + n * 0.0025;
+        // Stencilled W and window number, attached to the sill.
+        for (i, tilt) in [-1., 1., -1., 1.].into_iter().enumerate() {
+            let c = face + x * (i as f32 * 0.006 - 0.023);
+            let stroke = y * 0.009 + x * tilt * 0.003;
             self.quad(
-                [a + p, a + q, b + q, b + p],
-                ink,
-                0.52 + 0.45 * ((i as f32) * TAU / 10.).cos(),
+                [
+                    c - stroke,
+                    c + stroke,
+                    c + stroke + x * 0.003,
+                    c - stroke + x * 0.003,
+                ],
+                SEAL,
+                1.,
             );
-            self.quad([b, b + p, b + q, b], ink, 1.);
+        }
+        let glyph = [
+            0b0000110, 0b1011011, 0b1001111, 0b1100110, 0b1101101, 0b1111101,
+        ][side];
+        for (i, (u, v)) in [
+            (0., 1.),
+            (1., 0.5),
+            (1., -0.5),
+            (0., -1.),
+            (-1., -0.5),
+            (-1., 0.5),
+            (0., 0.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if glyph & (1 << i) == 0 {
+                continue;
+            }
+            let c = face + x * (0.016 + u * 0.006) + y * v * 0.009;
+            let w = x * if u == 0. { 0.007 } else { 0.0015 };
+            let h = y * if u == 0. { 0.0015 } else { 0.005 };
+            self.quad([c - w - h, c + w - h, c + w + h, c - w + h], SEAL, 1.);
         }
     }
     fn plate(&mut self, p: Vec3, x: Vec3, y: Vec3, thickness: Vec3, ink: u32) {
@@ -501,10 +585,10 @@ fn build() -> Mesh {
                 point(0.93, t),
                 point(1.7 * t - 0.85, 0.955),
             ] {
-                h.tube(p, p + normal * 0.005, 0.009, SEAL);
-                h.tube(p + normal * 0.005, p + normal * 0.008, 0.005, LIGHT);
+                h.fastener(p, normal);
             }
         }
+        h.window_id(point(0., 0.029) + normal * 0.006, x, along, normal, side);
         let post = point(1., 0.);
         let end = point(1., 1.);
         h.tube(post, end, 0.024, SEAL);
@@ -520,6 +604,48 @@ fn build() -> Mesh {
         for v in [0.16, 0.49, 0.82] {
             let p = point(1., v);
             h.tube(p, p + (end - post) * 0.028, 0.034, LIGHT);
+        }
+        // Blue handholds on the mullions, with stand-offs and locking collars.
+        let axis = (end - post).normalize();
+        let inward = axis.cross(post.cross(axis)).normalize() * -1.;
+        let across = axis.cross(inward);
+        let mount = |t| post.lerp(end, t) + inward * 0.084;
+        for t in [0.32, 0.66] {
+            let p = post.lerp(end, t);
+            h.plate(p, across * 0.031, axis * 0.037, inward * 0.044, SHELL);
+            h.tube(p + inward * 0.044, mount(t), 0.021, ALLOY);
+            h.tube(
+                mount(t) - axis * 0.022,
+                mount(t) + axis * 0.022,
+                0.023,
+                SEAL,
+            );
+            h.fastener(mount(t) + inward * 0.022, inward);
+        }
+        h.tube(mount(0.32), mount(0.66), 0.014, BLUE);
+        for t in [0.35, 0.62] {
+            h.tube(mount(t), mount(t + 0.01), 0.015, LIGHT);
+        }
+        let anchor = post + inward * 0.04;
+        h.tube(post, anchor, 0.027, SHELL);
+        h.tube(anchor, anchor + inward * 0.01, 0.021, ALLOY);
+        h.fastener(anchor + inward * 0.01, inward);
+        for sign in [-1., 1.] {
+            let p = point(sign * 0.52, 0.023) + normal * 0.007;
+            h.plate(p, x * 0.036, along * 0.017, normal * 0.011, SHELL);
+            h.tube(
+                p - x * 0.032 + normal * 0.012,
+                p + x * 0.032 + normal * 0.012,
+                0.008,
+                ALLOY,
+            );
+            h.plate(
+                p - x * 0.018 + normal * 0.02,
+                x * 0.006,
+                along * 0.007,
+                normal * 0.002,
+                AMBER,
+            );
         }
         // Hexagonal deck to circular nadir window, including the stepped reveal.
         for i in 0..24 {
@@ -547,7 +673,7 @@ fn build() -> Mesh {
             }
             if i % 3 == 0 {
                 let p = ra * 0.422 - up * 0.595;
-                h.tube(p, p + up * 0.005, 0.007, SEAL);
+                h.fastener(p, up);
             }
         }
         // The upper equipment bay encloses the view when the observer looks back.
@@ -590,6 +716,80 @@ fn build() -> Mesh {
                 }
             }
         }
+        // Route harnesses against the racks. Each run terminates in two
+        // sockets, with different paths around the computer and vent banks.
+        let rack = |u: f32, v: f32| out * 0.827 + x * u + up * v;
+        for j in 0..2 {
+            let shift = j as f32 * 0.025;
+            let a = rack(-0.41 + shift, 0.94);
+            let b = rack(0.37 + shift, 0.88 + 0.025 * side as f32);
+            for p in [a, b] {
+                h.tube(p, p - out * 0.038, 0.012, ALLOY);
+                h.tube(p - out * 0.038, p - out * 0.052, 0.01, SEAL);
+            }
+            h.loom(
+                a - out * 0.05,
+                rack(-0.24, 1.29 + shift * 2.) - out * 0.14,
+                b - out * 0.05,
+                0.007,
+                if j == 0 { 0xe0d5b9 } else { SEAL },
+            );
+        }
+        if side == 1 {
+            // Raised screen bezel, hinges and a tether at the camera workstation.
+            let screen = rack(0.02, 0.60) - out * 0.095;
+            h.plate(screen, x * 0.319, up * 0.21, -out * 0.005, SEAL);
+            for dx in [-0.24, 0.24] {
+                let p = screen + x * dx - up * 0.195 - out * 0.01;
+                h.tube(p - x * 0.043, p + x * 0.043, 0.016, ALLOY);
+            }
+            h.loom(
+                screen + x * 0.32,
+                rack(0.48, 0.39) - out * 0.26,
+                rack(0.42, 0.31),
+                0.009,
+                SEAL,
+            );
+        } else if side % 2 == 0 {
+            let p = rack(0.17, 0.63);
+            h.plate(p, x * 0.228, up * 0.153, -out * 0.025, ALLOY);
+            h.plate(p - out * 0.026, x * 0.21, up * 0.125, -out * 0.003, SEAL);
+            for i in -5..=5 {
+                h.plate(
+                    p + up * (0.021 * i as f32) - out * 0.03,
+                    x * 0.20,
+                    up * 0.006,
+                    -out * 0.012,
+                    SHELL,
+                );
+            }
+            for dx in [-0.216, 0.216] {
+                for dy in [-0.14, 0.14] {
+                    h.fastener(p + x * dx + up * dy - out * 0.025, -out);
+                }
+            }
+        } else {
+            let p = rack(-0.24, 0.54);
+            h.plate(p, x * 0.154, up * 0.21, -out * 0.04, SHELL);
+            for row in 0..4 {
+                let knob = p + up * (row as f32 * 0.093 - 0.14) - out * 0.04;
+                h.tube(knob, knob - out * 0.032, 0.034, SEAL);
+                h.plate(
+                    knob - out * 0.033,
+                    x * 0.006,
+                    up * 0.027,
+                    -out * 0.006,
+                    ALLOY,
+                );
+                h.plate(
+                    knob + x * 0.084,
+                    x * 0.017,
+                    up * 0.009,
+                    -out * 0.006,
+                    if row == side { AMBER } else { 0x68cd9a },
+                );
+            }
+        }
         let bar = top + up * 0.015 - out * 0.10;
         for sign in [-1., 1.] {
             let p = bar + x * (sign * 0.30);
@@ -609,10 +809,54 @@ fn build() -> Mesh {
             LIGHT,
             0.6,
         );
-        h.quad(
-            [roof + corner * 0.5, roof + other * 0.5, roof, roof],
-            SHELL,
-            0.55,
+        // Recessed access hatch towards the station. A closed interior
+        // bulkhead beyond the throat prevents any line of sight to the sky.
+        for i in 0..16 {
+            let radial = |j| other.lerp(corner, j as f32 / 16.) * 0.5;
+            let (a, b) = (radial(i), radial(i + 1));
+            let (ra, rb) = (a.normalize(), b.normalize());
+            let (mut left, mut right) = (roof + a, roof + b);
+            for (radius, height, ink, gain) in [
+                (0.456, 1.17, ALLOY, 1.),
+                (0.436, 1.155, LIGHT, 1.),
+                (0.414, 1.155, SHELL, 0.8),
+                (0.395, 1.17, SEAL, 0.9),
+                (0.388, 1.22, LIGHT, 0.9),
+                (0.388, 1.49, ALLOY, 0.7),
+                (0.395, 1.52, SEAL, 1.),
+                (0.40, 1.78, SHELL, 0.85),
+                (0., 1.79, SEAL, 0.8),
+            ] {
+                let l = ra * radius + up * height;
+                let r = rb * radius + up * height;
+                h.quad([left, right, r, l], ink, gain);
+                (left, right) = (l, r);
+            }
+            if i % 4 == 0 {
+                h.fastener(ra * 0.426 + up * 1.155, -up);
+            }
+        }
+        // Side latches and two opposed handles inside the hatch throat.
+        let foot = out * 0.377 + up * 1.365;
+        h.plate(foot, x * 0.057, up * 0.10, -out * 0.012, SHELL);
+        for sign in [-1., 1.] {
+            let pin = foot + up * sign * 0.072;
+            h.tube(pin, pin - out * 0.054, 0.016, ALLOY);
+            h.fastener(pin - out * 0.054, -out);
+        }
+        h.tube(
+            foot - out * 0.05 - up * 0.072,
+            foot - out * 0.05 + up * 0.072,
+            0.013,
+            if side % 3 == 0 { BLUE } else { ALLOY },
+        );
+        let latch = up * 1.185 + out * 0.46;
+        h.plate(latch, x * 0.05, out * 0.024, -up * 0.052, SHELL);
+        h.tube(
+            latch - x * 0.062 - up * 0.053,
+            latch + x * 0.062 - up * 0.053,
+            0.015,
+            ALLOY,
         );
         h.tube(
             roof + corner * 0.5 - up * 0.025,
@@ -621,10 +865,28 @@ fn build() -> Mesh {
             ALLOY,
         );
     }
+    let rack = up * 1.76;
+    h.plate(rack, Vec3::X * 0.33, Vec3::Z * 0.25, -up * 0.04, ALLOY);
+    for sign in [-1., 1.] {
+        let rail = rack + Vec3::Z * 0.249 * sign - up * 0.057;
+        h.tube(rail - Vec3::X * 0.28, rail + Vec3::X * 0.28, 0.016, LIGHT);
+        for j in -3..=3 {
+            let p = rack + Vec3::X * 0.324 * sign + Vec3::Z * (j as f32 * 0.055) - up * 0.04;
+            h.fastener(p, -up);
+        }
+    }
+    h.loom(
+        rack - Vec3::X * 0.31 - up * 0.07,
+        rack - Vec3::Z * 0.22 - up * 0.27,
+        rack + Vec3::X * 0.31 - up * 0.07,
+        0.011,
+        0xd5cdc0,
+    );
     let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
     );
+    mesh.insert_indices(bevy::mesh::Indices::U32(h.indices));
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, h.points);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, h.colors);
     mesh
@@ -697,7 +959,16 @@ mod tests {
 
     #[test]
     fn seven_openings_and_enclosed_equipment_bay() {
-        let mesh = build();
+        let mut mesh = build();
+        let vertices = mesh.count_vertices();
+        let indices = mesh.indices().unwrap().len();
+        assert!(vertices < 120000);
+        assert!(vertices * 28 + indices * 4 < 120000 * 28);
+        assert_eq!(
+            vertices,
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap().len()
+        );
+        mesh.duplicate_vertices();
         let photograph = photo_mesh();
         assert_eq!(
             photograph.count_vertices(),
@@ -708,7 +979,7 @@ mod tests {
             .unwrap()
             .as_float3()
             .unwrap();
-        assert!(points.len() < 120000);
+        assert_eq!(points.len() % 3, 0);
         assert!(points.iter().all(|p| Vec3::from_array(*p).is_finite()));
         let hit = |ray: Vec3| {
             points
