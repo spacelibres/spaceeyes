@@ -282,8 +282,6 @@ pub(crate) fn attach_visuals(
                 commands.spawn((
                     ChildOf(root),
                     crate::ring_texture::PendingRing {
-                        pixels: Vec::new(),
-                        next_row: 0,
                         object: object.id.clone(),
                         revision,
                         image,

@@ -17,6 +17,7 @@ struct SurfaceResponse {
     earth: vec4<f32>,
     detail: vec4<f32>,
     rings: vec4<f32>,
+    atmosphere: vec4<f32>,
 }
 @group(#{MATERIAL_BIND_GROUP}) @binding(101)
 var<uniform> surface: SurfaceResponse;
@@ -50,8 +51,44 @@ fn ring_shadow(n: vec3<f32>) -> f32 {
     let r = length(n.xz - sun.xz * (n.y / sun.y));
     let u = (r - surface.detail.w) / (surface.rings.w - surface.detail.w);
     if u < 0.0 || u > 1.0 { return 1.0; }
-    let opacity = textureSampleLevel(aux_map, aux_sampler, vec2<f32>(u,0.5), 0.0).a;
+    // Average over the finite solar disc rather than tracing a hard point shadow.
+    let penumbra = min(0.012,abs(n.y)*solar_direction.direction.w /
+        (sun.y*sun.y*(surface.rings.w-surface.detail.w)));
+    let opacity = 0.5 * textureSampleLevel(aux_map,aux_sampler,vec2<f32>(u,0.5),0.0).a
+        + 0.25 * textureSampleLevel(aux_map,aux_sampler,vec2<f32>(u-penumbra*0.5,0.5),0.0).a
+        + 0.25 * textureSampleLevel(aux_map,aux_sampler,vec2<f32>(u+penumbra*0.5,0.5),0.0).a;
     return 1.0 - 0.78 * opacity * smoothstep(0.0001, 0.01, abs(sun.y));
+}
+
+// Bounded zonal motion keeps weather features recognisable across long
+// time jumps. The ice giants use softer, wider bands than the gas giants.
+fn cloud_uv(coord: vec2<f32>, latitude: f32) -> vec2<f32> {
+    let wind = surface.atmosphere;
+    if wind.z <= 0.0 { return coord; }
+    let zone = latitude * wind.z;
+    let wave = wind.x * sin(zone) + 0.42 * wind.y * cos(1.7 * zone);
+    var flow = (1.0 - latitude * latitude) * wave;
+    if surface.detail.y < 0.0 {
+        // Keep the vortex core fixed in the same longitude as the base map.
+        let delta = vec2<f32>(fract(coord.x - 0.37 + 0.5) - 0.5, coord.y - 0.62);
+        flow *= smoothstep(0.035,0.10,length(delta));
+    }
+    return coord + vec2<f32>(flow,0.0);
+}
+
+fn ice_clouds(rgb: vec3<f32>, latitude: f32, mu: f32) -> vec3<f32> {
+    let kind = surface.atmosphere.w;
+    if kind < 0.5 { return rgb; }
+    let limb = 1.0 - clamp(mu,0.0,1.0);
+    let polar = smoothstep(0.55,0.96,abs(latitude));
+    if kind < 1.5 {
+        let haze = 0.20 * polar + 0.11 * limb * limb;
+        return mix(rgb,vec3<f32>(0.55,0.84,0.87),haze);
+    }
+    // Boost the contrast of bands already present in the Neptune map.
+    let deep = rgb * vec3<f32>(0.86,0.93,1.04);
+    let clouds = smoothstep(0.13,0.44,rgb.g);
+    return mix(deep, rgb * 1.12,clouds) + vec3<f32>(0.014,0.034,0.053) * limb * limb;
 }
 
 fn earth_layers(map_uv: vec2<f32>) -> vec3<f32> {
@@ -167,8 +204,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let uv = geographic_uv(n);
             if surface.earth.x > 0.0 { layers = earth_layers(uv); }
             if surface.detail.x > 0.0 {
-                let coord = uv + vec2<f32>(surface.detail.y,0.0);
+                let coord = cloud_uv(uv + vec2<f32>(surface.detail.y,0.0), n.y);
                 var color = textureSampleLevel(detail_map, detail_sampler, coord, 0.0).rgb;
+                color = ice_clouds(color,n.y,dot(pbr.N,pbr.V));
                 if surface.detail.z > 0.0 {
                     color = max(vec3<f32>(0.0), (color - 0.42) * surface.detail.z + 0.42);
                 }

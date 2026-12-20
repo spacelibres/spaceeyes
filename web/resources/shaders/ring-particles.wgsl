@@ -20,7 +20,21 @@ var<uniform> local_sun: vec4<f32>;
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
-    var pbr = pbr_input_from_standard_material(in, is_front);
+    var radial = in;
+#ifdef VERTEX_UVS_A
+    let radius = length(in.uv * 2.0 - 1.0) * particle_response.y;
+    let u = (radius - particle_response.w) / (particle_response.y - particle_response.w);
+    // Preserve the plane UV for the planetary shadow. The PBR sampler
+    // selects a radial mip from the projected pixel footprint.
+    radial.uv = vec2<f32>(u,0.5);
+    let edge_width = max(fwidth(u),0.00001);
+#endif
+    var pbr = pbr_input_from_standard_material(radial, is_front);
+#ifdef VERTEX_UVS_A
+    let coverage = clamp(0.5 + min(u,1.0-u) / edge_width,0.0,1.0);
+    pbr.material.base_color.a *= coverage;
+    if pbr.material.base_color.a <= 0.0 { discard; }
+#endif
     pbr.material.base_color = alpha_discard(pbr.material, pbr.material.base_color);
     if lights.n_directional_lights > 0u {
         let light = normalize(select(lights.directional_lights[0].direction_to_light, solar_direction.direction.xyz, solar_direction.radiometry.x > 0.0));

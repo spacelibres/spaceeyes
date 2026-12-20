@@ -47,6 +47,7 @@ pub(crate) struct SurfaceResponse {
     detail: Vec4,
     // Body-local direction to Sun in unit sphere coordinates, outer radius.
     rings: Vec4,
+    atmosphere: Vec4,
 }
 
 fn surface_response(id: &str, gain: f32) -> SurfaceResponse {
@@ -69,6 +70,7 @@ fn surface_response(id: &str, gain: f32) -> SurfaceResponse {
         earth: Vec4::ZERO,
         detail: Vec4::ZERO,
         rings: Vec4::ZERO,
+        atmosphere: Vec4::ZERO,
     }
 }
 
@@ -116,6 +118,42 @@ pub(crate) struct SolarMaterials {
 struct DetailLod {
     pending: Option<Handle<Image>>,
     fade: f32,
+}
+
+// Periodic displacement in texture space, not a measured wind field.
+// Evaluate in f64 before conversion so large TDB epochs retain sub-hour motion.
+fn giant_weather(id: &str, epoch: f64) -> Vec4 {
+    let (hours, amplitude, belts, ice) = match id {
+        "jupiter" => (108., 0.006, 32., 0.),
+        "saturn" => (82., 0.011, 25., 0.),
+        "uranus" => (160., 0.004, 14., 1.),
+        "neptune" => (68., 0.012, 19., 2.),
+        _ => return Vec4::ZERO,
+    };
+    let phase = std::f64::consts::TAU * (epoch / (hours * 3600.)).rem_euclid(1.);
+    Vec4::new(
+        phase.sin() as f32 * amplitude,
+        phase.cos() as f32 * amplitude,
+        belts,
+        ice,
+    )
+}
+
+#[test]
+fn giant_weather_wraps_without_seams_and_excludes_rocky_planets() {
+    for (id, hours) in [
+        ("saturn", 82.),
+        ("jupiter", 108.),
+        ("uranus", 160.),
+        ("neptune", 68.),
+    ] {
+        let t = 846972800.;
+        let a = giant_weather(id, t);
+        assert!((giant_weather(id, t - hours * 3600.) - a).length() < 1e-6);
+        assert_ne!(a, giant_weather(id, t + 3600.));
+        assert_eq!(a, giant_weather(id, t));
+    }
+    assert_eq!(giant_weather("earth", 1.), Vec4::ZERO);
 }
 
 fn detail_weight(distance: f32) -> f32 {
@@ -428,6 +466,10 @@ pub(crate) fn sync_solar_materials(
                             &mut material,
                         );
                         exposure.detail.x = weight;
+                        if weight > 0. {
+                            exposure.atmosphere =
+                                giant_weather(&binding.body, core.clock().epoch());
+                        }
                     }
                     if binding.body == "jupiter" {
                         // Match the Great Red Spot longitude in the base cube.
