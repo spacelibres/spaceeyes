@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { brotliCompressSync, brotliDecompressSync, constants, gzipSync, gunzipSync } from 'node:zlib';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -38,6 +39,16 @@ const earthLayers = await readFile(new URL('../resources/earth-layers.png', impo
 if (createHash('sha256').update(earthLayers).digest('hex') !== '9512eb405e8f583cc4da2d2353503da6fed99596a2134f8fdc14f769edb8063c')
   throw new Error('Earth optical layers do not match the pinned NASA Eyes conversion.');
 await writeFile(new URL('../public/assets/earth-layers.png', import.meta.url), earthLayers);
+// Decode all frames once at build time. Bevy loads a single linear atlas.
+const loop = await readFile(new URL('../resources/earth-cloud-loop.webp', import.meta.url));
+if (createHash('sha256').update(loop).digest('hex') !== '3132c8abe9628bd4eeb4b48d275ebf9b0107c30f0bf0eeea11d7eee89bb5abaa')
+  throw new Error('Unexpected Earth cloud animation');
+const { data, info } = await sharp(loop, { animated: true }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+if (info.width !== 512 || info.height !== 4096 || info.pageHeight !== 256 || info.channels !== 3)
+  throw new Error('Expected sixteen 512 × 256 cloud flow frames');
+const flow = await sharp(data, { raw: { width: 512, height: 4096, channels: 3 } })
+  .webp({ lossless: true }).toBuffer();
+await writeFile(new URL('../public/assets/earth-cloud-flow.webp', import.meta.url), flow);
 const shaders = new URL('../public/assets/shaders/', import.meta.url);
 await mkdir(shaders, { recursive: true });
 for(const file of ['solar-lighting.wgsl','solar-material.wgsl'])await copyFile(new URL(`../resources/shaders/${file}`,import.meta.url),new URL(file,shaders));

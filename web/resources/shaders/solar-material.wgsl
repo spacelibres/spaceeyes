@@ -91,11 +91,32 @@ fn ice_clouds(rgb: vec3<f32>, latitude: f32, mu: f32) -> vec3<f32> {
     return mix(deep, rgb * 1.12,clouds) + vec3<f32>(0.014,0.034,0.053) * limb * limb;
 }
 
+@group(#{MATERIAL_BIND_GROUP}) @binding(106) var cloud_flow: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(107) var flow_sampler: sampler;
+
+fn weather_frame(uv: vec2<f32>, frame: f32) -> vec3<f32> {
+    // Clamp to the first/last texel centres so bilinear filtering never
+    // reaches another frame at the poles. Longitude repeats at the seam.
+    let v = (frame + clamp(uv.y, 0.5 / 256.0, 255.5 / 256.0)) / 16.0;
+    return (textureSampleLevel(cloud_flow, flow_sampler, vec2<f32>(uv.x,v), 0.0).rgb
+            * 255.0 - 128.0) / 127.0;
+}
+
 fn earth_layers(map_uv: vec2<f32>) -> vec3<f32> {
     let ground = textureSampleLevel(aux_map, aux_sampler, map_uv, 0.0);
     let wind = vec2<f32>(surface.earth.y, 0.0);
-    let cloud = textureSampleLevel(aux_map, aux_sampler, map_uv - wind, 0.0).b;
-    return vec3<f32>(ground.rg, cloud);
+    let uv = map_uv - wind;
+    var flow = vec3<f32>(0.0);
+    if surface.earth.w > 0.0 {
+        let frame = fract(surface.earth.z) * 16.0;
+        let next = (floor(frame) + 1.0) % 16.0;
+        flow = mix(weather_frame(uv, floor(frame)), weather_frame(uv, next),
+                   fract(frame)) * surface.earth.w;
+    }
+    let offset = flow.xy * vec2<f32>(0.009, 0.005);
+    let cloud = textureSampleLevel(aux_map, aux_sampler, uv - offset, 0.0).b;
+    let opacity = cloud + 0.72 * flow.z * cloud * (1.0 - cloud);
+    return vec3<f32>(ground.rg, opacity);
 }
 
 fn planetary_material(input: PbrInput, layers: vec3<f32>) -> PbrInput {

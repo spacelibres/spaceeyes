@@ -31,6 +31,9 @@ pub(crate) struct SolarSample {
     #[texture(104)]
     #[sampler(105)]
     detail: Option<Handle<Image>>,
+    #[texture(106)]
+    #[sampler(107)]
+    cloud_flow: Option<Handle<Image>>,
 }
 // Binding 101. Effective optical parameters for the visible surface or cloud
 // deck, not measured BRDFs. RGB in linear space, twilight width in sin(elevation).
@@ -108,9 +111,46 @@ pub(crate) struct SolarBinding {
     body: String,
     source: Handle<StandardMaterial>,
 }
+// The base drift uses absolute TDB. The small-scale weather loop follows signed
+// clock deltas at up to four visual seconds per real second, avoiding strobing
+// at high warp. Discontinuous seeks reset to a reproducible loop position.
+#[derive(Default)]
+struct CloudMotion {
+    last: Option<f64>,
+    seconds: f64,
+}
+
+impl CloudMotion {
+    fn advance(&mut self, epoch: f64, rate: f64) -> f32 {
+        let speed = rate.abs().max(4.);
+        let delta = epoch - self.last.replace(epoch).unwrap_or(f64::NEG_INFINITY);
+        if delta.abs() > speed * 2. {
+            self.seconds = epoch.rem_euclid(96.);
+        } else {
+            self.seconds = (self.seconds + delta * (4. / speed)).rem_euclid(96.);
+        }
+        (self.seconds / 96.) as f32
+    }
+}
+
+#[test]
+fn cloud_loop_pauses_reverses_and_limits_fast_playback() {
+    let mut motion = CloudMotion::default();
+    let start = motion.advance(851042672., 1.);
+    let moved = motion.advance(851042677., 1.);
+    assert_ne!(start, moved);
+    assert_eq!(motion.advance(851042677., 0.), moved);
+    assert_eq!(motion.advance(851042672., -1.), start);
+    let warped = motion.advance(851046272., 3600.);
+    assert!(((warped - start).rem_euclid(1.) - 4. / 96.).abs() < 1e-6);
+    assert_eq!(motion.advance(0., 1.), 0.);
+}
+
 #[derive(Resource, Default)]
 pub(crate) struct SolarMaterials {
     owned: HashMap<Key, Handle<SolarMaterial>>,
+    cloud_motion: CloudMotion,
+    cloud_flow: Option<Handle<Image>>,
     streaming: HashMap<Key, DetailLod>,
 }
 
@@ -383,6 +423,9 @@ pub(crate) fn sync_solar_materials(
     let Ok(core) = store.0.lock() else {
         return;
     };
+    let weather_phase = cache
+        .cloud_motion
+        .advance(core.clock().epoch(), core.clock().rate());
     let dirty: HashSet<_> = events
         .read()
         .filter_map(|event| match event {
@@ -519,6 +562,28 @@ pub(crate) fn sync_solar_materials(
                             material.extension.aux_map = Some(map.clone());
                         }
                         exposure.earth = earth_layers(core.clock().epoch(), distance);
+                        if distance < 24. {
+                            let flow = cache.cloud_flow.get_or_insert_with(|| {
+                                server
+                                    .load_builder()
+                                    .with_settings(|s: &mut ImageLoaderSettings| {
+                                        s.is_srgb = false;
+                                        s.sampler = ImageSampler::linear();
+                                        s.sampler.get_or_init_descriptor().address_mode_u =
+                                            ImageAddressMode::Repeat;
+                                    })
+                                    .load("earth-cloud-flow.webp")
+                            });
+                            if server.is_loaded_with_dependencies(flow.id()) {
+                                material
+                                    .extension
+                                    .cloud_flow
+                                    .get_or_insert_with(|| flow.clone());
+                                exposure.earth.z = weather_phase;
+                                let t = ((24. - distance) / 14.).clamp(0., 1.);
+                                exposure.earth.w = t * t * (3. - 2. * t);
+                            }
+                        }
                     }
                 }
             }
@@ -592,6 +657,7 @@ pub(crate) fn sync_solar_materials(
                         light,
                         aux_map: None,
                         detail: None,
+                        cloud_flow: None,
                         exposure: exposure_for(&object.id),
                     },
                 })
