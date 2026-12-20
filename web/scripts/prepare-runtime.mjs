@@ -2,6 +2,12 @@ import { createHash } from 'node:crypto';
 import { brotliCompressSync, brotliDecompressSync, constants, gzipSync, gunzipSync } from 'node:zlib';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 await mkdir(new URL("../public/assets/", import.meta.url), { recursive: true });
+// NASA ISS042E099123, 2015-01-04, Expedition 42. Preserve the original NASA JPEG.
+const cabinName = 'cupola-iss042e099123.jpg';
+const cabin = await readFile(new URL('../resources/iss/'+cabinName, import.meta.url));
+if (createHash('sha256').update(cabin).digest('hex') !== '48236ecd5d4d26ff6a1e7a1d607ee4a326ee0cd02a7eff0c5c709159a9cb6121')
+  throw new Error('ISS cabin source image hash mismatch');
+await writeFile(new URL('../public/assets/'+cabinName, import.meta.url), cabin);
 // Resolve the approved full-color master without touching its structural mask.
 const iconMaster = await readFile(new URL('../resources/icon-primary.svg', import.meta.url), 'utf8');
 const schemes = JSON.parse(await readFile(new URL('../lib/palettes.json', import.meta.url), 'utf8'));

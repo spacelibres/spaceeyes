@@ -197,6 +197,10 @@ export default function Observatory({
           </a>
           {sites[id][zh ? 0 : 1]}
         </article>
+        {station && <small>
+          {t("舱内部件使用实拍贴图，窗外为仿真。","Photographic cabin details with simulated exterior.")}
+          <a href="https://images.nasa.gov/details/iss042e099123" target="_blank" rel="noreferrer">NASA · ISS042E099123 ↗</a>
+        </small>}
         {!station && !!radius && (
           <small>
             {t("参考半径", "Reference radius")} ·{" "}

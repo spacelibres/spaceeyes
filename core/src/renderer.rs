@@ -349,7 +349,12 @@ pub(crate) fn create_browser_app(
                 .after(sync_scene),
         )
         .add_systems(Update, observer_surface_detail.after(attach_visuals))
-        .add_systems(Update, cupola::sync.after(enforce_camera_collision))
+        .add_systems(
+            Update,
+            (cupola::sync, cupola::install_photo)
+                .chain()
+                .after(enforce_camera_collision),
+        )
         .add_observer(world_ready)
         .add_systems(
             Update,

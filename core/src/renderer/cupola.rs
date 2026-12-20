@@ -12,6 +12,7 @@ pub(super) fn sync(
     mut commands: Commands,
     orbit: Res<OrbitView>,
     settings: Res<DisplaySettings>,
+    server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut cabins: Query<(Entity, &mut Transform), With<Cabin>>,
@@ -30,17 +31,197 @@ pub(super) fn sync(
         *current = pose;
         return;
     }
-    commands.spawn((
-        Cabin,
-        pose,
-        Mesh3d(meshes.add(build())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            unlit: true,
-            cull_mode: None,
-            ..default()
-        })),
-        bevy::light::NotShadowCaster,
-    ));
+    let cabin = commands
+        .spawn((
+            Cabin,
+            pose,
+            Mesh3d(meshes.add(build())),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                unlit: true,
+                cull_mode: None,
+                ..default()
+            })),
+            bevy::light::NotShadowCaster,
+        ))
+        .id();
+    // Separate opaque surfaces keep the underlying geometry visible during
+    // loading. A failed request never replaces the cabin with a placeholder.
+    commands
+        .entity(cabin)
+        .insert(PendingPhoto(server.load("cupola-iss042e099123.jpg")));
+}
+
+#[derive(Component)]
+pub(super) struct PendingPhoto(Handle<Image>);
+
+pub(super) fn install_photo(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    pending: Query<(Entity, &PendingPhoto)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for (parent, photo) in &pending {
+        if server.is_loaded_with_dependencies(photo.0.id()) {
+            commands.spawn((
+                ChildOf(parent),
+                Mesh3d(meshes.add(photo_mesh())),
+                MeshMaterial3d(materials.add(StandardMaterial {
+                    base_color_texture: Some(photo.0.clone()),
+                    unlit: true,
+                    cull_mode: None,
+                    ..default()
+                })),
+                bevy::light::NotShadowCaster,
+            ));
+        } else if !matches!(
+            server.load_state(photo.0.id()),
+            bevy::asset::LoadState::Failed(_)
+        ) {
+            continue;
+        }
+        commands.entity(parent).remove::<PendingPhoto>();
+    }
+}
+
+#[derive(Default)]
+struct Photo {
+    points: Vec<[f32; 3]>,
+    uv: Vec<[f32; 2]>,
+    gain: Vec<[f32; 4]>,
+}
+impl Photo {
+    // Pixel landmarks on a 640 x 426 reference of NASA Expedition 42, ISS042E099123.
+    // Only hardware is sampled. None of the seven openings receives a polygon.
+    fn patch(&mut self, vertices: [Vec3; 4], pixels: [[f32; 2]; 4], gain: f32) {
+        for i in [0, 1, 2, 0, 2, 3] {
+            self.points.push(vertices[i].to_array());
+            self.uv.push([pixels[i][0] / 640., pixels[i][1] / 426.]);
+            self.gain.push([gain, gain, gain, 1.]);
+        }
+    }
+}
+
+fn photo_mesh() -> Mesh {
+    let mut photo = Photo::default();
+    for side in 0..6 {
+        let rot = Quat::from_rotation_y(side as f32 * FRAC_PI_3);
+        let x = rot * Vec3::X;
+        let out = rot * Vec3::NEG_Z;
+        let up = Vec3::Y;
+        let bottom = out * 0.47 - up * 0.61;
+        let top = out * 0.94 + up * 0.19;
+        let normal = x.cross((top - bottom).normalize());
+        let pt = |u: f32, v: f32| {
+            bottom.lerp(top, v) + x * (0.47 * (1. + v) * u / 3f32.sqrt()) + normal * 0.003
+        };
+        // Rotate the photo to align its narrow end with the nadir deck.
+        let strips = if side % 2 == 0 {
+            [
+                [[585., 35.], [321., 80.], [362., 97.], [542., 66.]],
+                [[321., 80.], [315., 230.], [351., 225.], [362., 97.]],
+                [[315., 250.], [600., 246.], [571., 223.], [351., 228.]],
+                [[600., 219.], [585., 35.], [542., 66.], [571., 219.]],
+            ]
+        } else {
+            [
+                [[323., 83.], [87., 27.], [118., 57.], [287., 95.]],
+                [[87., 27.], [9., 246.], [41., 232.], [118., 57.]],
+                [[579., 267.], [352., 251.], [358., 229.], [572., 230.]],
+                [[315., 237.], [323., 83.], [287., 95.], [294., 230.]],
+            ]
+        };
+        let outer = [pt(-1., 0.), pt(1., 0.), pt(1., 1.), pt(-1., 1.)];
+        let inner = [
+            pt(-0.887, 0.052),
+            pt(0.887, 0.052),
+            pt(0.887, 0.92),
+            pt(-0.887, 0.92),
+        ];
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            photo.patch([outer[i], outer[j], inner[j], inner[i]], strips[i], 2.2);
+        }
+        // Photographed docking hardware, switches and the flight computer.
+        let console = |u: f32, v: f32| out * 0.83 + x * u + up * v;
+        let panel = |left, right, low, high| {
+            [
+                console(left, high),
+                console(right, high),
+                console(right, low),
+                console(left, low),
+            ]
+        };
+        let switches = [[337., 264.], [530., 275.], [508., 418.], [322., 417.]];
+        let controls = [[18., 275.], [112., 278.], [80., 408.], [8., 401.]];
+        let arm = [[470., 230.], [636., 221.], [635., 410.], [536., 393.]];
+        photo.patch(
+            panel(-0.205, 0.484, 0.28, 1.15),
+            if side % 2 == 0 { switches } else { arm },
+            1.35,
+        );
+        photo.patch(
+            panel(-0.475, -0.205, 0.28, 1.15),
+            if side % 2 == 0 { controls } else { switches },
+            1.1,
+        );
+        if side == 1 {
+            let screen = |u: f32, v: f32| out * 0.725 + x * u + up * v;
+            photo.patch(
+                [
+                    screen(-0.28, 0.79),
+                    screen(0.32, 0.79),
+                    screen(0.32, 0.41),
+                    screen(-0.28, 0.41),
+                ],
+                [[116., 183.], [279., 201.], [259., 299.], [103., 298.]],
+                0.8,
+            );
+            photo.patch(
+                [
+                    screen(-0.28, 0.41),
+                    screen(0.32, 0.41),
+                    screen(0.32, 0.33) - out * 0.19,
+                    screen(-0.28, 0.33) - out * 0.19,
+                ],
+                [[103., 299.], [259., 299.], [301., 365.], [83., 388.]],
+                1.4,
+            );
+        }
+        let roof = up * 1.20;
+        let a = out * 0.94 + x * (0.94 / 3f32.sqrt());
+        let b = out * 0.94 - x * (0.94 / 3f32.sqrt());
+        photo.patch(
+            [roof + a, roof + b, roof + b * 0.5, roof + a * 0.5],
+            [[201., 1.], [488., 4.], [425., 52.], [272., 55.]],
+            2.,
+        );
+        // Frame around the circular aperture. Preserve the beveled metal lip.
+        for i in 0..24 {
+            let edge = |j| pt(j as f32 / 12. - 1., 0.) + up * 0.002;
+            let a = edge(i);
+            let b = edge(i + 1);
+            let ring = |v: Vec3| (v * Vec3::new(1., 0., 1.)).normalize() * 0.443 - up * 0.608;
+            let uv = |j: f32| {
+                let u = j / 24.;
+                [
+                    [199. + u * 273., 3. + u * 12.],
+                    [226. + u * 217., 46. + u * 10.],
+                ]
+            };
+            let [p, q] = uv(i as f32);
+            let [r, s] = uv((i + 1) as f32);
+            photo.patch([a, b, ring(b), ring(a)], [p, r, s, q], 1.8);
+        }
+    }
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, photo.points);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, photo.uv);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, photo.gain);
+    mesh
 }
 
 #[derive(Default)]
@@ -269,6 +450,11 @@ mod tests {
     #[test]
     fn seven_openings_and_enclosed_equipment_bay() {
         let mesh = build();
+        let photograph = photo_mesh();
+        assert_eq!(
+            photograph.count_vertices(),
+            photograph.attribute(Mesh::ATTRIBUTE_UV_0).unwrap().len()
+        );
         let points = mesh
             .attribute(Mesh::ATTRIBUTE_POSITION)
             .unwrap()
@@ -277,19 +463,29 @@ mod tests {
         assert!(points.len() < 120000);
         assert!(points.iter().all(|p| Vec3::from_array(*p).is_finite()));
         let hit = |ray: Vec3| {
-            points.chunks_exact(3).any(|tri| {
-                let a = Vec3::from_array(tri[0]);
-                let b = Vec3::from_array(tri[1]);
-                let c = Vec3::from_array(tri[2]);
-                let n = (b - a).cross(c - a);
-                let t = n.dot(a) / n.dot(ray);
-                let p = t * ray;
-                t > 0.
-                    && t.is_finite()
-                    && [(a, b), (b, c), (c, a)]
-                        .iter()
-                        .all(|(x, y)| (*y - *x).cross(p - *x).dot(n) >= 0.)
-            })
+            points
+                .chunks_exact(3)
+                .chain(
+                    photograph
+                        .attribute(Mesh::ATTRIBUTE_POSITION)
+                        .unwrap()
+                        .as_float3()
+                        .unwrap()
+                        .chunks_exact(3),
+                )
+                .any(|tri| {
+                    let a = Vec3::from_array(tri[0]);
+                    let b = Vec3::from_array(tri[1]);
+                    let c = Vec3::from_array(tri[2]);
+                    let n = (b - a).cross(c - a);
+                    let t = n.dot(a) / n.dot(ray);
+                    let p = t * ray;
+                    t > 0.
+                        && t.is_finite()
+                        && [(a, b), (b, c), (c, a)]
+                            .iter()
+                            .all(|(x, y)| (*y - *x).cross(p - *x).dot(n) >= 0.)
+                })
         };
         assert!(!hit(Vec3::NEG_Y));
         assert!(hit(Vec3::new(0.02, 1., 0.03)));

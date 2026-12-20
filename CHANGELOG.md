@@ -2,6 +2,12 @@
 
 每个迭代版本记录新增能力、验证结果及未完成边界。版本属于当前迭代，不表示修改同名历史分支。
 
+## 网页0.0.154、核心0.0.92 — ISS 仿真舱内实拍贴图
+
+- 使用 [NASA Expedition 42 实拍 ISS042E099123](https://images.nasa.gov/details/iss042e099123)（2015-01-04，图片来源 NASA，https://images-assets.nasa.gov/image/iss042e099123/iss042e099123~large.jpg）映射窗框、设备区和工作电脑。七窗通视与动态轨道外景保留。单视角照片按部件复用，部分纹理重复，电脑屏幕是静态照片，未使用 Google 街景或还原全舱全景。
+- 进入舱内才请求 255096 字节 JPEG，构建时校验 SHA-256，失败时保留三维基础舱体。Chrome 实测生产页面加载、进入前无贴图请求、转头、播放、变焦、自由深空、窄屏及主动阻断图片后返回。未实测手机硬件、GPU 耗时和全量星历样本。
+- Rust 格式、Clippy、测试、发布 WASM 和压缩文件一致性、平台与验证 263 项、WASM 集成 18 项、网页单测 182 项、集成 84 项、类型检查、原生渲染 192 项通过。Next.js 首轮提示依赖安全风险，最终完整重跑构建通过，安全升级仍待处理。远端 CI、部署待核验。
+
 ## 网页0.0.153、核心0.0.91 — ISS 三维穹顶舱
 
 - 依据 [NASA Cupola](https://www.nasa.gov/international-space-station/cupola/) 的向地圆窗与六扇侧窗布局，参考 [Google ISS 全景介绍](https://blog.google/products-and-platforms/products/maps/welcome-outer-space-view/) 的环视方式。移除固定椭圆遮罩，以轨道参考系定位单个三维网格，加入窗框、密封圈、紧固件、扶手与设备区。默认 108° 斜看地球，转头和变焦同时作用于舱体与窗外仿真，切换自由深空或退出时移除舱体。
