@@ -15,26 +15,49 @@ struct SurfaceResponse {
     haze: vec4<f32>,
     dusk: vec4<f32>,
     earth: vec4<f32>,
+    detail: vec4<f32>,
+    rings: vec4<f32>,
 }
 @group(#{MATERIAL_BIND_GROUP}) @binding(101)
 var<uniform> surface: SurfaceResponse;
 
-@group(#{MATERIAL_BIND_GROUP}) @binding(102) var earth_map: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(103) var earth_sampler: sampler;
+@group(#{MATERIAL_BIND_GROUP}) @binding(102) var aux_map: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(103) var aux_sampler: sampler;
+
+@group(#{MATERIAL_BIND_GROUP}) @binding(104) var detail_map: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(105) var detail_sampler: sampler;
 
 // Face projection maps local display xyz to geographic (x,-z,y).
 // R = surface specularity, G = night intensity, B = cloud opacity.
 // Keep land and lights on the solid body while advecting the cloud field.
-fn earth_layers(uv: vec2<f32>) -> vec3<f32> {
-    if surface.earth.x <= 0.0 { return vec3<f32>(0.0); }
+fn globe_normal(uv: vec2<f32>) -> vec3<f32> {
     let lon = uv.x * 6.2831853;
     let lat = (0.5 - uv.y) * 3.14159265;
-    let d = vec3<f32>(cos(lat)*cos(lon), -sin(lat), cos(lat)*sin(lon));
-    let map_uv = vec2<f32>(0.5 + atan2(d.y,d.x) / 6.2831853,
+    return vec3<f32>(cos(lat)*cos(lon), cos(lat)*sin(lon), sin(lat));
+}
+
+fn geographic_uv(n: vec3<f32>) -> vec2<f32> {
+    let d = vec3<f32>(n.x,-n.z,n.y);
+    return vec2<f32>(0.5 + atan2(d.y,d.x) / 6.2831853,
                            0.5 - asin(clamp(d.z,-1.0,1.0)) / 3.14159265);
-    let ground = textureSampleLevel(earth_map, earth_sampler, map_uv, 0.0);
+}
+
+// Ray from the oblate globe to the Sun, intersecting the local ring plane.
+// Sample NASA's actual radial optical profile including the Cassini gap.
+fn ring_shadow(n: vec3<f32>) -> f32 {
+    let sun = surface.rings.xyz;
+    if abs(sun.y) < 0.0001 || n.y * sun.y >= 0.0 { return 1.0; }
+    let r = length(n.xz - sun.xz * (n.y / sun.y));
+    let u = (r - surface.detail.w) / (surface.rings.w - surface.detail.w);
+    if u < 0.0 || u > 1.0 { return 1.0; }
+    let opacity = textureSampleLevel(aux_map, aux_sampler, vec2<f32>(u,0.5), 0.0).a;
+    return 1.0 - 0.78 * opacity * smoothstep(0.0001, 0.01, abs(sun.y));
+}
+
+fn earth_layers(map_uv: vec2<f32>) -> vec3<f32> {
+    let ground = textureSampleLevel(aux_map, aux_sampler, map_uv, 0.0);
     let wind = vec2<f32>(surface.earth.y, 0.0);
-    let cloud = textureSampleLevel(earth_map, earth_sampler, map_uv - wind, 0.0).b;
+    let cloud = textureSampleLevel(aux_map, aux_sampler, map_uv - wind, 0.0).b;
     return vec3<f32>(ground.rg, cloud);
 }
 
@@ -137,11 +160,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         out.color = pbr.material.base_color;
     } else {
         var layers = vec3<f32>(0.0);
+        var transmission = 1.0;
 #ifdef VERTEX_UVS_A
-        layers = earth_layers(in.uv);
+        if surface.detail.x > 0.0 || surface.earth.x > 0.0 || surface.rings.w > 0.0 {
+            let n = globe_normal(in.uv);
+            let uv = geographic_uv(n);
+            if surface.earth.x > 0.0 { layers = earth_layers(uv); }
+            if surface.detail.x > 0.0 {
+                let coord = uv + vec2<f32>(surface.detail.y,0.0);
+                var color = textureSampleLevel(detail_map, detail_sampler, coord, 0.0).rgb;
+                if surface.detail.z > 0.0 {
+                    color = max(vec3<f32>(0.0), (color - 0.42) * surface.detail.z + 0.42);
+                }
+                pbr.material.base_color = vec4<f32>(mix(pbr.material.base_color.rgb, color, surface.detail.x),pbr.material.base_color.a);
+            }
+            if surface.rings.w > 0.0 { transmission = ring_shadow(n); }
+        }
 #endif
         pbr = planetary_material(pbr, layers);
-        let lit = solar_lighting::corrected_lighting(pbr, solar_direction);
+        var incident = solar_direction;
+        incident.radiometry.y *= transmission;
+        let lit = solar_lighting::corrected_lighting(pbr, incident);
         var rgb = lit.rgb;
         if surface.earth.x > 0.0 && solar_direction.radiometry.x > 0.0 {
             let night = 1.0 - smoothstep(-0.16, 0.035, dot(pbr.N, solar_direction.direction.xyz));

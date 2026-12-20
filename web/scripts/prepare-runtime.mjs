@@ -16,6 +16,18 @@ if (font.length !== 18848 || createHash('sha256').update(font).digest('hex') !==
 const wasm = await readFile(new URL('../../core/pkg-web/spaceeyes_core_bg.wasm', import.meta.url));
 if (wasm.indexOf(font) !== -1) throw new Error('Embedded label font found in WASM; disable Bevy default_font.');
 const fonts = new URL('../public/assets/fonts/', import.meta.url);
+const lodSource = new URL('../resources/planet-lod/', import.meta.url);
+const lodOutput = new URL('../public/assets/planet-lod/', import.meta.url);
+await mkdir(lodOutput, { recursive: true });
+const maps = JSON.parse(await readFile(new URL('sources.json', lodSource),'utf8'));
+for (const id of ['mercury','venus','earth','mars','jupiter','saturn','uranus','neptune']) {
+  const bytes = await readFile(new URL(id + '.jpg', lodSource));
+  if (createHash('sha256').update(bytes).digest('hex') !== maps[id].sha256)
+    throw new Error('Planet detail map hash mismatch: ' + id);
+  await writeFile(new URL(id + '.jpg', lodOutput), bytes);
+}
+for (const file of ['CREDITS.txt','sources.json'])
+  await copyFile(new URL(file,lodSource),new URL(file,lodOutput));
 const earthLayers = await readFile(new URL('../resources/earth-layers.png', import.meta.url));
 if (createHash('sha256').update(earthLayers).digest('hex') !== '9512eb405e8f583cc4da2d2353503da6fed99596a2134f8fdc14f769edb8063c')
   throw new Error('Earth optical layers do not match the pinned NASA Eyes conversion.');

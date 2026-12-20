@@ -15,6 +15,9 @@ var<uniform> particle_response: vec4<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(101)
 var<uniform> solar_direction: solar_lighting::IncidentLight;
 
+@group(#{MATERIAL_BIND_GROUP}) @binding(102)
+var<uniform> local_sun: vec4<f32>;
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
@@ -27,6 +30,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
     var out: FragmentOutput;
-    out.color = main_pass_post_lighting_processing(pbr, solar_lighting::corrected_lighting(pbr,solar_direction));
+    var incident = solar_direction;
+#ifdef VERTEX_UVS_A
+    if local_sun.w > 0.0 {
+        let xz = (in.uv * 2.0 - 1.0) * particle_response.y;
+        let point = vec3<f32>(xz.x,0.0,xz.y * particle_response.z);
+        let closest = point + local_sun.xyz * max(0.0, -dot(point,local_sun.xyz));
+        let edge = max(0.003, length(point)*solar_direction.direction.w);
+        incident.radiometry.y *= smoothstep(1.0-edge,1.0+edge,length(closest));
+    }
+#endif
+    out.color = main_pass_post_lighting_processing(pbr, solar_lighting::corrected_lighting(pbr,incident));
     return out;
 }

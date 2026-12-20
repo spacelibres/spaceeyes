@@ -13,6 +13,8 @@ pub(crate) type RingMaterial = ExtendedMaterial<StandardMaterial, RingParticles>
 pub(crate) struct RingParticles {
     #[uniform(100)]
     particle_response: Vec4,
+    #[uniform(102)]
+    local_sun: Vec4,
     #[uniform(101)]
     solar_direction: crate::solar_lighting::IncidentLight,
 }
@@ -29,12 +31,33 @@ pub(crate) fn sync_ring_light(
     };
     for (source, handle) in &query {
         let direction = crate::solar_lighting::sample(&core, &source.0);
+        let local = ring_sun(&core, &source.0);
         if let Some(mut material) = materials.get_mut(&handle.0)
-            && material.extension.solar_direction != direction
+            && (material.extension.solar_direction != direction
+                || material.extension.local_sun != local)
         {
             material.extension.solar_direction = direction;
+            material.extension.local_sun = local;
         }
     }
+}
+fn ring_sun(core: &crate::Core, id: &str) -> Vec4 {
+    let epoch = core.clock().epoch();
+    let (Ok(sun), Ok(body)) = (
+        core.object_state_at("sun", epoch),
+        core.object_state_at(id, epoch),
+    ) else {
+        return Vec4::ZERO;
+    };
+    let Some(direction) = crate::solar_lighting::solar_direction(
+        bevy::math::DVec3::from_array(sun.position_km),
+        bevy::math::DVec3::from_array(body.position_km),
+    ) else {
+        return Vec4::ZERO;
+    };
+    let mut local = crate::runtime::display_rotation(body.orientation_wxyz).inverse() * direction;
+    local.y /= crate::runtime::polar_ratio(id) as f32;
+    local.normalize().extend(1.)
 }
 impl MaterialExtension for RingParticles {
     fn fragment_shader() -> ShaderRef {
@@ -196,7 +219,13 @@ pub(crate) fn resolve_rings(
                 ..default()
             },
             extension: RingParticles {
-                particle_response: Vec4::ONE,
+                particle_response: Vec4::new(
+                    1.,
+                    ring.outer,
+                    if ring.bottom { -1. } else { 1. },
+                    0.,
+                ),
+                local_sun: ring_sun(&core, &ring.object),
                 solar_direction: crate::solar_lighting::sample(&core, &ring.object),
             },
         });

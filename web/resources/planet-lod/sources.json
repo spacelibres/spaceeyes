@@ -1,0 +1,42 @@
+{
+  "neptune": {
+    "url": "https://www.solarsystemscope.com/textures/download/2k_neptune.jpg",
+    "width": 2048,
+    "sha256": "cb42ea82709741d28b0af44d8b283cbc6dbd0c521a7f0e1e1e010ade00977df6"
+  },
+  "uranus": {
+    "url": "https://www.solarsystemscope.com/textures/download/2k_uranus.jpg",
+    "width": 2048,
+    "sha256": "d15239d46f82d3ea13d2b260b5b29b2a382f42f2916dae0694d0387b1204a09d"
+  },
+  "venus": {
+    "url": "https://www.solarsystemscope.com/textures/download/4k_venus_atmosphere.jpg",
+    "width": 4096,
+    "sha256": "a14aeba3c6ad7a56f989bb32008dec548077aeded420495b34df98f2dc14ba91"
+  },
+  "earth": {
+    "url": "https://www.solarsystemscope.com/textures/download/8k_earth_daymap.jpg",
+    "width": 4096,
+    "sha256": "5380d2d9a64028dae6e8bf61a60a783b843eef585e1e2ee62b6610ca89108d01"
+  },
+  "jupiter": {
+    "url": "https://www.solarsystemscope.com/textures/download/8k_jupiter.jpg",
+    "width": 4096,
+    "sha256": "0bd844bf20822c4e3e80882b077859833c0dac44c7e4e1e0cd63d1b1b6d43085"
+  },
+  "mars": {
+    "url": "https://www.solarsystemscope.com/textures/download/8k_mars.jpg",
+    "width": 4096,
+    "sha256": "9e53d27c2fbbd9768224fd5478ee47e27d8d1746b9e2014d5595b1ce5af296ac"
+  },
+  "mercury": {
+    "url": "https://www.solarsystemscope.com/textures/download/8k_mercury.jpg",
+    "width": 4096,
+    "sha256": "877b42341744db84ad5f8f1efa95a24b545b688a98c233e5af6da316d1d2c4a2"
+  },
+  "saturn": {
+    "url": "https://www.solarsystemscope.com/textures/download/8k_saturn.jpg",
+    "width": 4096,
+    "sha256": "0d39a4a490c87c3edabe00a3881a29bb3418364178c79c534fe0986e97e09853"
+  }
+}

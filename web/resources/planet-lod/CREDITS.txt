@@ -1,0 +1,11 @@
+Planet detail textures by Solar System Scope / INOVE
+https://www.solarsystemscope.com/textures/
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+See sources.json for original download links and distributed file hashes.
+Earth, Mars and Mercury were resized from 8192 to 4096 pixels wide and
+re-encoded as JPEG. The other files retain the source resolution.
+SpaceEyes adjusts the cloud contrast of Saturn and Jupiter and shifts
+the longitude of the Jupiter map for visual alignment. Maps are artistic
+composites and include reconstructed regions. They are not live observations.

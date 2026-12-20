@@ -27,7 +27,10 @@ pub(crate) struct SolarSample {
     pub exposure: SurfaceResponse,
     #[texture(102)]
     #[sampler(103)]
-    earth_map: Option<Handle<Image>>,
+    aux_map: Option<Handle<Image>>,
+    #[texture(104)]
+    #[sampler(105)]
+    detail: Option<Handle<Image>>,
 }
 // Binding 101. Effective optical parameters for the visible surface or cloud
 // deck, not measured BRDFs. RGB in linear space, twilight width in sin(elevation).
@@ -40,6 +43,10 @@ pub(crate) struct SurfaceResponse {
     // scattering colour near sunset and twilight width
     dusk: Vec4,
     earth: Vec4,
+    // Detail weight, longitude offset, cloud contrast, ring inner radius.
+    detail: Vec4,
+    // Body-local direction to Sun in unit sphere coordinates, outer radius.
+    rings: Vec4,
 }
 
 fn surface_response(id: &str, gain: f32) -> SurfaceResponse {
@@ -60,6 +67,8 @@ fn surface_response(id: &str, gain: f32) -> SurfaceResponse {
         haze: Vec4::from_array(haze),
         dusk: Vec4::from_array(dusk),
         earth: Vec4::ZERO,
+        detail: Vec4::ZERO,
+        rings: Vec4::ZERO,
     }
 }
 
@@ -100,6 +109,68 @@ pub(crate) struct SolarBinding {
 #[derive(Resource, Default)]
 pub(crate) struct SolarMaterials {
     owned: HashMap<Key, Handle<SolarMaterial>>,
+    streaming: HashMap<Key, DetailLod>,
+}
+
+#[derive(Default)]
+struct DetailLod {
+    pending: Option<Handle<Image>>,
+    fade: f32,
+}
+
+fn detail_weight(distance: f32) -> f32 {
+    let t = ((14. - distance) / 10.).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+#[test]
+fn detail_lod_preserves_the_far_map_and_blends_monotonically() {
+    assert_eq!(detail_weight(24.), 0.);
+    assert_eq!(detail_weight(9.), 0.5);
+    assert_eq!(detail_weight(4.), 1.);
+    for i in 1..240 {
+        let d = i as f32 / 10.;
+        assert!(detail_weight(d) >= detail_weight(d + 0.1));
+    }
+}
+
+impl DetailLod {
+    fn update(
+        &mut self,
+        server: &AssetServer,
+        id: &str,
+        distance: f32,
+        dt: f32,
+        sample: &mut bevy::asset::AssetMut<SolarMaterial>,
+    ) -> f32 {
+        if distance > 24. {
+            self.pending = None;
+            self.fade = 0.;
+            if sample.extension.detail.is_some() {
+                sample.extension.detail = None;
+            }
+        } else if distance < 18. && self.pending.is_none() {
+            self.pending = Some(
+                server
+                    .load_builder()
+                    .with_settings(|s: &mut ImageLoaderSettings| {
+                        s.sampler = ImageSampler::linear();
+                        s.sampler.get_or_init_descriptor().address_mode_u =
+                            ImageAddressMode::Repeat;
+                    })
+                    .load(format!("planet-lod/{id}.jpg")),
+            );
+        }
+        if let Some(image) = &self.pending
+            && server.is_loaded_with_dependencies(image.id())
+        {
+            if sample.extension.detail.is_none() {
+                sample.extension.detail = Some(image.clone());
+            }
+            self.fade = (self.fade + dt * 2.5).min(1.);
+        }
+        detail_weight(distance) * self.fade
+    }
 }
 
 const AU_KM: f64 = 149_597_870.7;
@@ -330,13 +401,65 @@ pub(crate) fn sync_solar_materials(
             && let Some(mut material) = materials.get_mut(handle)
         {
             let mut exposure = exposure_for(&binding.body);
-            if binding.body == "earth"
-                && let (Some(server), Some(model), Some(view)) =
-                    (&server, transform, camera.iter().next())
+            if matches!(
+                binding.body.as_str(),
+                "earth"
+                    | "mercury"
+                    | "venus"
+                    | "mars"
+                    | "jupiter"
+                    | "saturn"
+                    | "uranus"
+                    | "neptune"
+            ) && let (Some(server), Some(model), Some(view)) =
+                (&server, transform, camera.iter().next())
             {
-                let radius = model.to_scale_rotation_translation().0.abs().max_element();
+                let (scale, rotation, _) = model.to_scale_rotation_translation();
+                let radius = scale.abs().max_element();
                 let distance = view.translation().distance(model.translation()) / radius;
-                if distance.is_finite() && distance < 128. {
+                if radius > 0. && distance.is_finite() {
+                    let dt = time.as_ref().map_or(0.016, |t| t.delta_secs().min(0.1));
+                    if distance < 18. || cache.streaming.contains_key(&binding.key) {
+                        let weight = cache.streaming.entry(binding.key).or_default().update(
+                            server,
+                            &binding.body,
+                            distance,
+                            dt,
+                            &mut material,
+                        );
+                        exposure.detail.x = weight;
+                    }
+                    if binding.body == "jupiter" {
+                        // Match the Great Red Spot longitude in the base cube.
+                        exposure.detail.y = -0.292;
+                        exposure.detail.z = 1.09;
+                    }
+                    if binding.body == "saturn" {
+                        exposure.detail.z = 1.18;
+                        if let Some(VisualSpec::Sphere {
+                            ring_assets: Some(ids),
+                            ring_inner_radius_ratio: Some(inner),
+                            ring_outer_radius_ratio: Some(outer),
+                            ..
+                        }) = core.visual_assignment("saturn").map(|a| &a.spec)
+                            && let Some(asset) = core.asset_descriptor(&ids[0])
+                        {
+                            if material.extension.aux_map.is_none() {
+                                let strip = server.load::<Image>(asset.path.clone());
+                                if server.is_loaded_with_dependencies(strip.id()) {
+                                    material.extension.aux_map = Some(strip);
+                                }
+                            }
+                            if material.extension.aux_map.is_some() {
+                                exposure.detail.w = *inner as f32;
+                                let mut sun = rotation.inverse() * light.direction.truncate();
+                                sun.y /= crate::runtime::polar_ratio("saturn") as f32;
+                                exposure.rings = sun.extend(*outer as f32);
+                            }
+                        }
+                    }
+                }
+                if binding.body == "earth" && distance.is_finite() && distance < 128. {
                     let map = atlas.get_or_insert_with(|| {
                         server
                             .load_builder()
@@ -350,8 +473,8 @@ pub(crate) fn sync_solar_materials(
                     });
                     // Never block preparation of the base globe on the optional atlas.
                     if server.is_loaded_with_dependencies(map.id()) {
-                        if material.extension.earth_map.is_none() {
-                            material.extension.earth_map = Some(map.clone());
+                        if material.extension.aux_map.is_none() {
+                            material.extension.aux_map = Some(map.clone());
                         }
                         exposure.earth = earth_layers(core.clock().epoch(), distance);
                     }
@@ -425,7 +548,8 @@ pub(crate) fn sync_solar_materials(
                     base: source.clone(),
                     extension: SolarSample {
                         light,
-                        earth_map: None,
+                        aux_map: None,
+                        detail: None,
                         exposure: exposure_for(&object.id),
                     },
                 })
@@ -443,6 +567,7 @@ pub(crate) fn sync_solar_materials(
                 },
             ));
     }
+    cache.streaming.retain(|key, _| active.contains(key));
     cache.owned.retain(|key, handle| {
         if active.contains(key) {
             true
