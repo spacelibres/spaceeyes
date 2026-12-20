@@ -14,20 +14,42 @@ struct SurfaceResponse {
     optics: vec4<f32>,
     haze: vec4<f32>,
     dusk: vec4<f32>,
+    earth: vec4<f32>,
 }
 @group(#{MATERIAL_BIND_GROUP}) @binding(101)
 var<uniform> surface: SurfaceResponse;
 
-// The current Earth cube has RGB only. Soft blue dominance rejects neutral
-// ice and clouds and avoids a hard threshold at mixed coastal texels.
-fn planetary_material(input: PbrInput) -> PbrInput {
+@group(#{MATERIAL_BIND_GROUP}) @binding(102) var earth_map: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(103) var earth_sampler: sampler;
+
+// Face projection maps local display xyz to geographic (x,-z,y).
+// R = surface specularity, G = night intensity, B = cloud opacity.
+// Keep land and lights on the solid body while advecting the cloud field.
+fn earth_layers(uv: vec2<f32>) -> vec3<f32> {
+    if surface.earth.x <= 0.0 { return vec3<f32>(0.0); }
+    let lon = uv.x * 6.2831853;
+    let lat = (0.5 - uv.y) * 3.14159265;
+    let d = vec3<f32>(cos(lat)*cos(lon), -sin(lat), cos(lat)*sin(lon));
+    let map_uv = vec2<f32>(0.5 + atan2(d.y,d.x) / 6.2831853,
+                           0.5 - asin(clamp(d.z,-1.0,1.0)) / 3.14159265);
+    let ground = textureSampleLevel(earth_map, earth_sampler, map_uv, 0.0);
+    let wind = vec2<f32>(surface.earth.y, 0.0);
+    let cloud = textureSampleLevel(earth_map, earth_sampler, map_uv - wind, 0.0).b;
+    return vec3<f32>(ground.rg, cloud);
+}
+
+fn planetary_material(input: PbrInput, layers: vec3<f32>) -> PbrInput {
     var p = input;
     if surface.optics.y <= 0.0 { return p; }
     var water = 0.0;
     if surface.optics.w > 0.0 {
         let c = p.material.base_color.rgb;
-        water = smoothstep(0.008, 0.064, c.b - max(c.r, c.g))
+        let fallback = smoothstep(0.008, 0.064, c.b - max(c.r, c.g))
             * (1.0 - smoothstep(0.19, 0.5, c.g));
+        // Preserve thin cloud structure without whitening the whole ground.
+        let cloud = layers.b * (0.24 + 0.36 * layers.b) * surface.earth.x;
+        water = mix(fallback, layers.r, surface.earth.x) * (1.0 - cloud);
+        p.material.base_color = vec4<f32>(mix(c, vec3<f32>(0.54,0.57,0.62),cloud),p.material.base_color.a);
     }
     p.material.perceptual_roughness = mix(surface.optics.y, 0.31, water);
     // Water F0 ~ 0.02 in Bevy's 0.16 * reflectance^2 convention.
@@ -114,9 +136,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if (pbr.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) != 0u {
         out.color = pbr.material.base_color;
     } else {
-        pbr = planetary_material(pbr);
+        var layers = vec3<f32>(0.0);
+#ifdef VERTEX_UVS_A
+        layers = earth_layers(in.uv);
+#endif
+        pbr = planetary_material(pbr, layers);
         let lit = solar_lighting::corrected_lighting(pbr, solar_direction);
-        out.color = vec4<f32>(inspection_fill(pbr, atmospheric_light(pbr, lit.rgb), solar_direction.radiometry.w), lit.a);
+        var rgb = lit.rgb;
+        if surface.earth.x > 0.0 && solar_direction.radiometry.x > 0.0 {
+            let night = 1.0 - smoothstep(-0.16, 0.035, dot(pbr.N, solar_direction.direction.xyz));
+            let lights = layers.g * layers.g * night * surface.earth.x * (1.0 - 0.87 * layers.b);
+            rgb += vec3<f32>(1.0,0.62,0.25) * lights;
+        }
+        out.color = vec4<f32>(inspection_fill(pbr, atmospheric_light(pbr, rgb), solar_direction.radiometry.w), lit.a);
     }
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;

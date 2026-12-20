@@ -16,6 +16,10 @@ if (font.length !== 18848 || createHash('sha256').update(font).digest('hex') !==
 const wasm = await readFile(new URL('../../core/pkg-web/spaceeyes_core_bg.wasm', import.meta.url));
 if (wasm.indexOf(font) !== -1) throw new Error('Embedded label font found in WASM; disable Bevy default_font.');
 const fonts = new URL('../public/assets/fonts/', import.meta.url);
+const earthLayers = await readFile(new URL('../resources/earth-layers.png', import.meta.url));
+if (createHash('sha256').update(earthLayers).digest('hex') !== '9512eb405e8f583cc4da2d2353503da6fed99596a2134f8fdc14f769edb8063c')
+  throw new Error('Earth optical layers do not match the pinned NASA Eyes conversion.');
+await writeFile(new URL('../public/assets/earth-layers.png', import.meta.url), earthLayers);
 const shaders = new URL('../public/assets/shaders/', import.meta.url);
 await mkdir(shaders, { recursive: true });
 for(const file of ['solar-lighting.wgsl','solar-material.wgsl'])await copyFile(new URL(`../resources/shaders/${file}`,import.meta.url),new URL(file,shaders));

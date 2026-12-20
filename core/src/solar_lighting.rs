@@ -4,6 +4,7 @@ use crate::{
     runtime::{CoreStore, DisplaySettings, SceneObject},
 };
 use bevy::{
+    image::{ImageAddressMode, ImageLoaderSettings, ImageSampler},
     math::DVec3,
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
@@ -24,6 +25,9 @@ pub(crate) struct SolarSample {
     pub light: IncidentLight,
     #[uniform(101)]
     pub exposure: SurfaceResponse,
+    #[texture(102)]
+    #[sampler(103)]
+    earth_map: Option<Handle<Image>>,
 }
 // Binding 101. Effective optical parameters for the visible surface or cloud
 // deck, not measured BRDFs. RGB in linear space, twilight width in sin(elevation).
@@ -35,6 +39,7 @@ pub(crate) struct SurfaceResponse {
     haze: Vec4,
     // scattering colour near sunset and twilight width
     dusk: Vec4,
+    earth: Vec4,
 }
 
 fn surface_response(id: &str, gain: f32) -> SurfaceResponse {
@@ -54,6 +59,7 @@ fn surface_response(id: &str, gain: f32) -> SurfaceResponse {
         optics: Vec4::new(gain, rough, reflection, if id == "earth" { 1. } else { 0. }),
         haze: Vec4::from_array(haze),
         dusk: Vec4::from_array(dusk),
+        earth: Vec4::ZERO,
     }
 }
 
@@ -105,6 +111,23 @@ pub(crate) struct IncidentLight {
     // x = relative irradiance, y = visible fraction, z = exposure-compensated gain,
     // w = local inspection light radius in display units (zero outside spacecraft models)
     radiometry: Vec4,
+}
+
+// Advect the static cloud composite in geographic longitude. The 36-day
+// circulation is a visual model. Use absolute TDB for pause, reverse and seek.
+fn earth_layers(epoch: f64, distance: f32) -> Vec4 {
+    let t = ((96. - distance) / 72.).clamp(0., 1.);
+    let phase = (epoch / (36. * 86400.)).rem_euclid(1.);
+    Vec4::new(t * t * (3. - 2. * t), phase as f32, 0., 0.)
+}
+
+#[test]
+fn earth_motion_is_bounded_reversible_and_independent_of_frame_rate() {
+    let day = 86400.;
+    assert_eq!(earth_layers(0., 96.).x, 0.);
+    assert_eq!(earth_layers(0., 24.).x, 1.);
+    assert_eq!(earth_layers(-day, 60.), earth_layers(35. * day, 60.));
+    assert_eq!(earth_layers(9. * day, 60.), Vec4::new(0.5, 0.25, 0., 0.));
 }
 
 fn relative_flux(distance: f64) -> f64 {
@@ -233,7 +256,10 @@ pub(crate) fn sync_solar_materials(
     mut materials: ResMut<Assets<SolarMaterial>>,
     mut events: MessageReader<AssetEvent<StandardMaterial>>,
     original: Query<(Entity, &MeshMaterial3d<StandardMaterial>)>,
-    bound: Query<&SolarBinding>,
+    server: Option<Res<AssetServer>>,
+    camera: Query<&GlobalTransform, With<crate::renderer::DisplayCamera>>,
+    mut atlas: Local<Option<Handle<Image>>>,
+    bound: Query<(&SolarBinding, Option<&GlobalTransform>)>,
     hierarchy: Query<(Option<&ChildOf>, Option<&SceneObject>)>,
     mut cache: ResMut<SolarMaterials>,
 ) {
@@ -284,7 +310,7 @@ pub(crate) fn sync_solar_materials(
     }
     let gain = ev.exp2();
     let exposure_for = |id: &str| surface_response(id, if focus == Some(id) { gain } else { 1. });
-    for binding in &bound {
+    for (binding, transform) in &bound {
         active.insert(binding.key);
         let light = *lights
             .entry(binding.body.as_str())
@@ -292,7 +318,34 @@ pub(crate) fn sync_solar_materials(
         if let Some(handle) = cache.owned.get(&binding.key)
             && let Some(mut material) = materials.get_mut(handle)
         {
-            let exposure = exposure_for(&binding.body);
+            let mut exposure = exposure_for(&binding.body);
+            if binding.body == "earth"
+                && let (Some(server), Some(model), Some(view)) =
+                    (&server, transform, camera.iter().next())
+            {
+                let radius = model.to_scale_rotation_translation().0.abs().max_element();
+                let distance = view.translation().distance(model.translation()) / radius;
+                if distance.is_finite() && distance < 128. {
+                    let map = atlas.get_or_insert_with(|| {
+                        server
+                            .load_builder()
+                            .with_settings(|settings: &mut ImageLoaderSettings| {
+                                settings.is_srgb = false;
+                                settings.sampler = ImageSampler::linear();
+                                settings.sampler.get_or_init_descriptor().address_mode_u =
+                                    ImageAddressMode::Repeat;
+                            })
+                            .load("earth-layers.png")
+                    });
+                    // Never block preparation of the base globe on the optional atlas.
+                    if server.is_loaded_with_dependencies(map.id()) {
+                        if material.extension.earth_map.is_none() {
+                            material.extension.earth_map = Some(map.clone());
+                        }
+                        exposure.earth = earth_layers(core.clock().epoch(), distance);
+                    }
+                }
+            }
             if material.extension.exposure != exposure {
                 material.extension.exposure = exposure;
             }
@@ -361,6 +414,7 @@ pub(crate) fn sync_solar_materials(
                     base: source.clone(),
                     extension: SolarSample {
                         light,
+                        earth_map: None,
                         exposure: exposure_for(&object.id),
                     },
                 })
