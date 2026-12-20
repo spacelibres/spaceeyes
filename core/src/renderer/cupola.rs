@@ -131,25 +131,105 @@ fn panorama_uv(direction: Vec3) -> Vec2 {
     )
 }
 
-// Intersect the ray with the recessed inner lips of the model windows.
+// ESA BR-250, Cupola: 80 cm circular pane and six trapezoidal panes.
+// Radii of the rebates are visual estimates from ISS042E099123.
+const NADIR_RADIUS: f32 = 0.4;
+const CORNER_STEPS: usize = 12;
+const RIM_POINTS: usize = 4 * (CORNER_STEPS + 1);
+
+#[derive(Clone, Copy)]
+struct Rim {
+    width: f32,
+    low: f32,
+    high: f32,
+    depth: f32,
+    radius: f32,
+}
+
+const INNER: Rim = Rim::new(0.778, 0.10, 0.87, -0.045, 0.063);
+const FACE: Rim = Rim::new(0.855, 0.066, 0.91, 0.012, 0.093);
+
+impl Rim {
+    const fn new(width: f32, low: f32, high: f32, depth: f32, radius: f32) -> Self {
+        Self {
+            width,
+            low,
+            high,
+            depth,
+            radius,
+        }
+    }
+
+    // Work in metres on the inclined pane, so the sloping sides and the
+    // horizontal edges meet each fillet tangentially.
+    fn profile(self) -> (f32, f32, f32, f32) {
+        let length = 0.8_f32.hypot(0.47);
+        let half = self.width * 0.47 / 3f32.sqrt();
+        (self.low * length, self.high * length, half, half / length)
+    }
+
+    fn outline(self, bottom: Vec3, x: Vec3, along: Vec3) -> [Vec3; RIM_POINTS] {
+        let (lo, hi, half, k) = self.profile();
+        let base = bottom + x.cross(along) * self.depth;
+        let angle = k.atan();
+        let pi = std::f32::consts::PI;
+        let angles = [
+            pi + angle,
+            1.5 * pi,
+            2. * pi - angle,
+            2.5 * pi,
+            3. * pi + angle,
+        ];
+        std::array::from_fn(|i| {
+            let j = i / (CORNER_STEPS + 1);
+            let t = (i % (CORNER_STEPS + 1)) as f32 / CORNER_STEPS as f32;
+            let y = if j < 2 {
+                lo + self.radius
+            } else {
+                hi - self.radius
+            };
+            let cx = half + k * y - self.radius * k.hypot(1.);
+            let (sin, cos) = (angles[j] + (angles[j + 1] - angles[j]) * t).sin_cos();
+            base + x * (if j == 0 || j == 3 { -cx } else { cx })
+                + (x * cos + along * sin) * self.radius
+                + along * y
+        })
+    }
+
+    fn admits(self, ray: Vec3, outward: f32, lateral: f32) -> bool {
+        let slope = 0.47 / 0.8;
+        let denom = outward - slope * ray.y;
+        if denom <= 0. {
+            return false;
+        }
+        let offset = Vec2::new(-0.8, 0.47).normalize() * self.depth;
+        let t = (0.47 + offset.x + slope * (0.61 - offset.y)) / denom;
+        let y = (t * ray.y + 0.61 - offset.y) * slope.hypot(1.);
+        let (lo, hi, half, k) = self.profile();
+        let x = lateral * t;
+        if y <= lo || y >= hi || x >= half + k * y {
+            return false;
+        }
+        let cy = y.clamp(lo + self.radius, hi - self.radius);
+        let cx = half + k * cy - self.radius * k.hypot(1.);
+        let delta = Vec2::new(x - cx, y - cy);
+        // Between the tangency points the straight edge test above suffices.
+        delta.x <= 0.
+            || (y < (lo + hi) * 0.5 && delta.y >= -k * delta.x)
+            || (y >= (lo + hi) * 0.5 && delta.y <= -k * delta.x)
+            || delta.length_squared() < self.radius * self.radius
+    }
+}
+
 fn model_open(d: Vec3) -> bool {
-    if d.y < 0. && d.xz().length() * 0.65 < -d.y * 0.365 {
+    if d.y < 0. && d.xz().length() * 0.65 < -d.y * NADIR_RADIUS {
         return true;
     }
     let outward = (0..6)
         .map(|i| d.dot(Quat::from_rotation_y(i as f32 * FRAC_PI_3) * Vec3::NEG_Z))
         .fold(0_f32, f32::max);
-    let slope = 0.47 / 0.8;
-    let denom = outward - slope * d.y;
-    if denom <= 0. {
-        return false;
-    }
-    let normal = Vec2::new(-0.8, 0.47).normalize();
-    let offset = normal * -0.045;
-    let t = (0.47 + offset.x + slope * (0.61 - offset.y)) / denom;
-    let v = (t * d.y + 0.61 - offset.y) / 0.8;
-    let lateral = (d.xz().length_squared() - outward * outward).max(0.).sqrt() * t;
-    (0.1..0.87).contains(&v) && lateral < 0.778 * 0.47 * (1. + v) / 3f32.sqrt()
+    let lateral = (d.xz().length_squared() - outward * outward).max(0.).sqrt();
+    INNER.admits(d, outward, lateral) && FACE.admits(d, outward, lateral)
 }
 
 pub(super) fn view<'a>(
@@ -400,20 +480,17 @@ fn build() -> Mesh {
         let top = out * 0.94 + up * 0.19;
         let normal = x.cross((top - bottom).normalize());
         let point = |u: f32, v: f32| bottom.lerp(top, v) + x * (0.47 * (1. + v) * u / 3f32.sqrt());
-        let rect = |w: f32, lo: f32, hi: f32, d: f32| {
-            [point(-w, lo), point(w, lo), point(w, hi), point(-w, hi)].map(|p| p + normal * d)
-        };
-        // Successive recessed gasket and machined lip profiles around each aperture.
-        let mut edge = rect(1., 0., 1., 0.);
-        for (w, lo, hi, d, ink, gain) in [
-            (0.887, 0.052, 0.92, 0., SHELL, 0.85),
-            (0.855, 0.066, 0.91, 0.012, LIGHT, 0.92),
-            (0.835, 0.077, 0.90, 0.012, ALLOY, 0.85),
-            (0.815, 0.086, 0.89, -0.016, SEAL, 0.85),
-            (0.793, 0.094, 0.88, -0.017, ALLOY, 0.62),
-            (0.778, 0.10, 0.87, -0.045, SEAL, 0.6),
+        let along = (top - bottom).normalize();
+        let mut edge = Rim::new(1., 0., 1., 0., 0.).outline(bottom, x, along);
+        for (rim, ink, gain) in [
+            (Rim::new(0.887, 0.052, 0.92, 0., 0.104), SEAL, 1.),
+            (FACE, SHELL, 0.8),
+            (Rim::new(0.835, 0.077, 0.90, 0.012, 0.084), LIGHT, 0.88),
+            (Rim::new(0.815, 0.086, 0.89, -0.016, 0.076), SEAL, 0.85),
+            (Rim::new(0.793, 0.094, 0.88, -0.017, 0.069), ALLOY, 0.62),
+            (INNER, SEAL, 0.6),
         ] {
-            let next = rect(w, lo, hi, d);
+            let next = rim.outline(bottom, x, along);
             h.band(edge, next, ink, gain);
             edge = next;
         }
@@ -457,10 +534,10 @@ fn build() -> Mesh {
             for (r, y, color) in [
                 (0.443, -0.61, SHELL),
                 (0.43, -0.595, LIGHT),
-                (0.397, -0.595, ALLOY),
-                (0.39, -0.615, SEAL),
-                (0.376, -0.62, SHELL),
-                (0.365, -0.65, SEAL),
+                (0.414, -0.595, ALLOY),
+                (0.408, -0.615, SEAL),
+                (0.405, -0.62, SHELL),
+                (NADIR_RADIUS, -0.65, SEAL),
             ] {
                 let c = ra * r + up * y;
                 let d = rb * r + up * y;
@@ -469,7 +546,7 @@ fn build() -> Mesh {
                 b = d;
             }
             if i % 3 == 0 {
-                let p = ra * 0.414 - up * 0.595;
+                let p = ra * 0.422 - up * 0.595;
                 h.tube(p, p + up * 0.005, 0.007, SEAL);
             }
         }
@@ -595,6 +672,27 @@ mod tests {
             assert!(Vec3::from(row[0]).distance(row[192].into()) < 0.00001);
         }
         assert!(Vec3::from(points[32 * 193 + 91]).dot(Vec3::NEG_Y) > 0.999);
+    }
+
+    #[test]
+    fn rounded_corners_block_markers_at_all_six_windows() {
+        let along = Vec3::new(0., 0.8, -0.47).normalize();
+        let base = Vec3::new(0., -0.61, -0.47) + Vec3::X.cross(along) * INNER.depth;
+        let (lo, hi, half, k) = INNER.profile();
+        for i in 0..6 {
+            let rotation = Quat::from_rotation_y(i as f32 * FRAC_PI_3);
+            for y in [lo + 0.004, hi - 0.004] {
+                for sign in [-1., 1.] {
+                    let ray = |inset| {
+                        rotation * (base + along * y + Vec3::X * (sign * (half + k * y - inset)))
+                    };
+                    assert!(!model_open(ray(0.004)));
+                    assert!(model_open(ray(0.11)));
+                }
+            }
+        }
+        assert!(model_open(Vec3::new(0.399, -0.65, 0.)));
+        assert!(!model_open(Vec3::new(0.401, -0.65, 0.)));
     }
 
     #[test]
