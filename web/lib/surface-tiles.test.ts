@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { grid, address, select, validateGlb } from "./surface-tiles.ts";
+import {
+  waterWeight,
+  automaticSource,
+  configured,
+  autoEarth,
+  grid,
+  address,
+  select,
+  validateGlb,
+} from "./surface-tiles.ts";
 const view = {
   body: "earth",
   eye: [2, 0, 0],
@@ -58,4 +67,25 @@ test("Earth presets respect NASA row order, zoom caps and planet isolation", () 
     assert.ok(tile.pathname.endsWith("Level" + s.maxzoom + "/3/5/4.jpeg"));
   }
   assert.equal(preset("earth", ""), undefined);
+});
+
+test("default Earth refines past the local globe and steps back down on zoom out", () => {
+  assert.equal(configured("[]")[0].map, autoEarth);
+  assert.equal(configured('[{"body":"earth","map":""}]')[0].map, "");
+  assert.equal(automaticSource({ ...view, body: "mars" }), undefined);
+  const levels = [3, 2, 1.2, 1.05, 1.001, 2, 3].map((x) => {
+    const v = { ...view, eye: [x, 0, 0] };
+    const entry = automaticSource(v);
+    if (!entry) return 0;
+    assert.equal(entry.source.maxzoom, x <= 1.05 ? 12 : 8);
+    return grid(v, entry.source).level;
+  });
+  assert.deepEqual(levels, [0, 5, 7, 9, 12, 5, 0]);
+});
+
+test("automated detail keeps ocean and no-data transparent while retaining land", () => {
+  assert.equal(waterWeight(3, 7, 39), 0);
+  assert.equal(waterWeight(0, 0, 0), 0);
+  assert.equal(waterWeight(106, 116, 92), 1);
+  assert.equal(waterWeight(32, 54, 28), 1);
 });

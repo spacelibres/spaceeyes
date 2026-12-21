@@ -1,7 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import { earthSources, preset } from "../lib/planet-sources.ts";
-import { key, type Config } from "../lib/surface-tiles.ts";
+import {
+  autoEarth,
+  configured,
+  key,
+  type Config,
+} from "../lib/surface-tiles.ts";
 
 const bodies = [
   "earth",
@@ -27,10 +32,9 @@ const names = [
 ];
 function saved(): Config[] {
   try {
-    const list = JSON.parse(localStorage.getItem(key) ?? "[]");
-    if (Array.isArray(list)) return list;
+    return configured(localStorage.getItem(key));
   } catch {}
-  return [];
+  return configured(null);
 }
 function empty(body: string): Config {
   return { body, map: "", models: "", opacity: 1 };
@@ -53,7 +57,7 @@ export default function SurfaceOptions({ language }: { language: string }) {
   function apply(c: Config) {
     try {
       const list = saved().filter((x) => x.body !== c.body);
-      if (c.map || c.models) list.push(c);
+      if (c.body === "earth" || c.map || c.models) list.push(c);
       localStorage.setItem(key, JSON.stringify(list));
       set(c);
       window.dispatchEvent(new Event("surface-config"));
@@ -88,7 +92,11 @@ export default function SurfaceOptions({ language }: { language: string }) {
         <label>
           {zh ? "地球影像" : "Earth imagery"}
           <select
-            value={selected?.id ?? (item.map ? "custom" : "")}
+            value={
+              item.map === autoEarth
+                ? autoEarth
+                : (selected?.id ?? (item.map ? "custom" : ""))
+            }
             onChange={(e) => {
               const map = e.target.value;
               if (map === "custom") {
@@ -98,7 +106,10 @@ export default function SurfaceOptions({ language }: { language: string }) {
               apply({ ...item, map, opacity: item.opacity || 1 });
             }}
           >
-            <option value="">{zh ? "默认地表" : "Original surface"}</option>
+            <option value={autoEarth}>
+              {zh ? "自动高清 · 随缩放加载" : "Auto HD · Zoom detail"}
+            </option>
+            <option value="">{zh ? "仅本地地表" : "Local surface only"}</option>
             {earthSources.map((s) => (
               <option key={s.id} value={s.id}>
                 {zh ? s.zh : s.en}
@@ -138,7 +149,7 @@ export default function SurfaceOptions({ language }: { language: string }) {
         <label>
           MapLibre · XYZ / TileJSON
           <input
-            value={selected ? "" : item.map}
+            value={selected || item.map === autoEarth ? "" : item.map}
             placeholder="https://…/{z}/{x}/{y}.webp"
             onChange={(e) => set({ ...item, map: e.target.value.trim() })}
           />

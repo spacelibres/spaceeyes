@@ -1,4 +1,4 @@
-import { preset } from "./planet-sources.ts";
+import { earthSources, preset } from "./planet-sources.ts";
 // Data adapters only. The single Bevy camera and body-local transforms remain authoritative.
 export type View = {
   body: string;
@@ -49,6 +49,43 @@ export type Config = {
   models: string;
   opacity: number;
 };
+export const autoEarth = "auto:earth";
+export function configured(value: string | null): Config[] {
+  let list: Config[] = [];
+  try {
+    const raw = JSON.parse(value ?? "[]");
+    if (Array.isArray(raw))
+      list = raw.filter((c) => typeof c?.body === "string");
+  } catch {}
+  if (!list.some((c) => c.body === "earth"))
+    list.push({ body: "earth", map: autoEarth, models: "", opacity: 1 });
+  return list;
+}
+
+// Preserve the existing ocean shading where the composite contains dark
+// water or empty pixels. Fade the local detail patch into the base globe.
+function blendDetail(ctx: CanvasRenderingContext2D) {
+  const edge = ctx.createRadialGradient(512, 512, 260, 512, 512, 510);
+  edge.addColorStop(0, "white");
+  edge.addColorStop(1, "transparent");
+  ctx.fillStyle = edge;
+}
+export function waterWeight(r: number, g: number, b: number) {
+  const dark = clamp((Math.max(r, g, b) - 4) / 18, 0, 1);
+  return (
+    dark *
+    (1 -
+      clamp((b - Math.max(r, g) - 4) / 16, 0, 1) * clamp((110 - g) / 60, 0, 1))
+  );
+}
+export function automaticSource(v: View) {
+  if (v.body !== "earth") return;
+  const detail = earthSources.find((s) => s.id.startsWith("gibs:Landsat_"))!;
+  const z = grid(v, detail.source).level;
+  // The local 4096px equirectangular map already covers z0–4.
+  if (z <= 4) return;
+  return z <= 8 ? preset("earth", "gibs:BlueMarble_NextGeneration") : detail;
+}
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const norm = (p: number[]) => Math.hypot(...p);
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -350,11 +387,13 @@ export function connectTiles(core: Core) {
     root: Tile | undefined;
   const loaded = new Map<string, number>(),
     cache = new Map<string, ImageBitmap>();
+  let pending: { controller: AbortController; level: number } | undefined;
   let last = "",
     busy = false,
     retry = 0;
   function reset() {
     session.abort();
+    pending = undefined;
     session = new AbortController();
     current = active = last = credit = "";
     raster = undefined;
@@ -370,11 +409,10 @@ export function connectTiles(core: Core) {
   function configure() {
     const previous = config.find((c) => c.body === current);
     try {
-      config = JSON.parse(localStorage.getItem(key) ?? "[]");
+      config = configured(localStorage.getItem(key));
     } catch {
-      config = [];
+      config = configured(null);
     }
-    if (!Array.isArray(config)) config = [];
     const next = config.find((c) => c.body === current);
     if (
       previous &&
@@ -389,10 +427,15 @@ export function connectTiles(core: Core) {
   }
   async function update(v: View, c: Config, signal: AbortSignal) {
     const issues: string[] = [];
-    if (c.map)
+    const auto = c.map === autoEarth;
+    const selected = auto ? automaticSource(v) : preset(v.body, c.map);
+    if (auto && !selected && last) {
+      send(v.body, { raster: [0, 0, 1] }, new Uint8Array(1024 * 1024 * 4));
+      last = credit = "";
+    }
+    if (c.map && (!auto || selected))
       try {
-        if (!raster) {
-          const selected = preset(v.body, c.map);
+        if (!raster || (selected && raster[0].source !== selected.source)) {
           const next = selected
             ? [
                 {
@@ -412,16 +455,25 @@ export function connectTiles(core: Core) {
           const canvas = document.createElement("canvas");
           canvas.width = canvas.height = 1024;
           const ctx = canvas.getContext("2d")!;
-          for (const l of raster) await draw(g, l, ctx, signal, cache);
+          const controller = new AbortController();
+          pending = { controller, level: g.level };
+          const request = AbortSignal.any([signal, controller.signal]);
+          for (const l of raster) await draw(g, l, ctx, request, cache);
+          request.throwIfAborted();
           signal.throwIfAborted();
           ctx.globalCompositeOperation = "destination-in";
           ctx.globalAlpha = c.opacity;
+          if (auto) blendDetail(ctx);
           ctx.fillRect(0, 0, 1024, 1024);
-          send(
-            v.body,
-            { raster: g.rect },
-            new Uint8Array(ctx.getImageData(0, 0, 1024, 1024).data.buffer),
+          const rgba = new Uint8Array(
+            ctx.getImageData(0, 0, 1024, 1024).data.buffer,
           );
+          if (auto) {
+            for (let i = 0; i < rgba.length; i += 4)
+              if (rgba[i + 3] && rgba[i + 1] < 110)
+                rgba[i + 3] *= waterWeight(rgba[i], rgba[i + 1], rgba[i + 2]);
+          }
+          send(v.body, { raster: g.rect }, rgba);
           last = id;
           credit = raster
             .map((x) => x.source.attribution?.replace(/<[^>]+>/g, ""))
@@ -430,7 +482,10 @@ export function connectTiles(core: Core) {
         }
       } catch (e) {
         signal.throwIfAborted();
-        issues.push("MapLibre " + String(e));
+        if (!pending?.controller.signal.aborted)
+          issues.push("MapLibre " + String(e));
+      } finally {
+        if (!signal.aborted) pending = undefined;
       }
     if (c.models)
       try {
@@ -488,7 +543,14 @@ export function connectTiles(core: Core) {
       reset();
       current = c?.body ?? "";
     }
-    if (!v || !c || busy || Date.now() < retry) return;
+    if (!v || !c) return;
+    if (busy && pending && raster) {
+      const source =
+        c.map === autoEarth ? automaticSource(v)?.source : raster[0].source;
+      if (!source || grid(v, source).level !== pending.level)
+        pending.controller.abort();
+    }
+    if (busy || Date.now() < retry) return;
     const { signal } = session;
     busy = true;
     void update(v, c, signal)

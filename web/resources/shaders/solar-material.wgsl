@@ -258,6 +258,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         incident.radiometry.y *= transmission;
         let lit = solar_lighting::corrected_lighting(pbr, incident);
         var rgb = lit.rgb;
+        // Camera fill is calibrated at the planet center. Its inverse-square
+        // gain can saturate a nearby surface. Bound excess illumination by
+        // albedo while preserving shadow contrast and specular headroom.
+        if surface.earth.x > 0.0 && surface.tile_rect.z > 0.0 {
+            let base = pbr.material.base_color.rgb;
+            let peak = max(rgb.r, max(rgb.g, rgb.b));
+            let albedo = max(base.r, max(base.g, base.b));
+            let knee = 0.055 + 1.15 * albedo;
+            let excess = max(peak - knee, 0.0);
+            let shoulder = 0.045 + 0.20 * albedo;
+            let bounded = knee + shoulder * (1.0 - shoulder / (shoulder + excess));
+            let safe = rgb / max(peak, 0.0001) * min(peak, bounded);
+            rgb = mix(safe, base * 1.35, smoothstep(2.0, 8.0, peak));
+        }
         if surface.earth.x > 0.0 && solar_direction.radiometry.x > 0.0 {
             let night = 1.0 - smoothstep(-0.16, 0.035, dot(pbr.N, solar_direction.direction.xyz));
             let lights = layers.g * layers.g * night * surface.earth.x * (1.0 - 0.87 * layers.b);
