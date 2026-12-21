@@ -1,3 +1,4 @@
+import {connectTiles} from "./surface-tiles.ts";
 import {positionPrefetchCandidates} from "./position-prefetch.ts";
 import {GeometryWorkerPool} from "./trajectory-geometry-pool.ts";
 import {TrajectoryGeometryClient,geometryOrNative,type GeometryRequest} from "./trajectory-geometry-client.ts";
@@ -63,6 +64,8 @@ export interface HostCore extends WasmCoreBinding {
   renderer_cursor?(u:number,v:number):void;
   renderer_observer?(mode:string,latitude:number,longitude:number):void;
   renderer_track?(x:number,y:number,z:number):void;
+  renderer_tile_view?():string;
+  renderer_tiles?(body:string,json:string,data:Uint8Array):void;
   renderer_sky_guide?(data:string):void;
   renderer_constellations?(enabled:boolean, language:string):void;
   renderer_cinema?(enabled:boolean):void;
@@ -659,10 +662,12 @@ export async function createWorkspace(
     update({ ...state });
   };
   let wakeDestination: (() => void) | undefined;
+  const stopTiles=connectTiles(core);
   const dispose = () =>
     (disposal ??= (async () => {
       observationToken++;
       closed = true;
+      stopTiles();
       wakeDestination?.();
       longTaskObserver?.disconnect();
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visibilityChanged);

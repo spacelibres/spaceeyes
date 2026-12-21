@@ -136,7 +136,7 @@
   padding-block: 8px;
   cursor: pointer;
 }
-#appearance-panel input {
+#appearance-panel input:is([type="radio"],[type="checkbox"]) {
   order: 1;
   margin: 0;
   margin-inline-start: auto;
@@ -194,3 +194,12 @@
     max-height: calc(100dvh - 96px);
   }
 }
+
+.surface-options {padding-block: 10px; font-size: 13px;}
+.surface-options summary {cursor:pointer;}
+.surface-options label, .surface-options small {display:block; margin-block:10px;}
+.surface-options input {height:34px;accent-color:var(--primaryOnDark);}
+.surface-options input, .surface-options select {display:block;width:100%;box-sizing:border-box;margin-top:6px;}
+.surface-options input:not([type="range"]), .surface-options button {color:inherit;background:rgba(128,148,180,.12);border:1px solid currentColor;border-radius:6px;padding:7px;}
+.surface-options button {cursor:pointer;margin:0 8px 6px 0;}
+.surface-credit {position:fixed;bottom:8px;right:12px;max-width:40vw;color:inherit;font-size:11px;overflow-wrap:anywhere;pointer-events:none;text-shadow:0 1px 4px black;}

@@ -18,6 +18,7 @@ struct SurfaceResponse {
     detail: vec4<f32>,
     rings: vec4<f32>,
     atmosphere: vec4<f32>,
+    tile_rect: vec4<f32>,
 }
 @group(#{MATERIAL_BIND_GROUP}) @binding(101)
 var<uniform> surface: SurfaceResponse;
@@ -93,6 +94,9 @@ fn ice_clouds(rgb: vec3<f32>, latitude: f32, mu: f32) -> vec3<f32> {
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(106) var cloud_flow: texture_2d<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(107) var flow_sampler: sampler;
+
+@group(#{MATERIAL_BIND_GROUP}) @binding(108) var tile_map: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(109) var tile_sampler: sampler;
 
 fn weather_frame(uv: vec2<f32>, frame: f32) -> vec3<f32> {
     // Clamp to the first/last texel centres so bilinear filtering never
@@ -220,7 +224,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var layers = vec3<f32>(0.0);
         var transmission = 1.0;
 #ifdef VERTEX_UVS_A
-        if surface.detail.x > 0.0 || surface.earth.x > 0.0 || surface.rings.w > 0.0 {
+        if surface.tile_rect.z > 0.0 || surface.detail.x > 0.0 || surface.earth.x > 0.0 || surface.rings.w > 0.0 {
             let n = globe_normal(in.uv);
             let uv = geographic_uv(n);
             if surface.earth.x > 0.0 { layers = earth_layers(uv); }
@@ -232,6 +236,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     color = max(vec3<f32>(0.0), (color - 0.42) * surface.detail.z + 0.42);
                 }
                 pbr.material.base_color = vec4<f32>(mix(pbr.material.base_color.rgb, color, surface.detail.x),pbr.material.base_color.a);
+            }
+            let rect = surface.tile_rect;
+            if rect.z > 0.0 {
+                // Geodetic latitude from the parametric latitude of the oblate mesh.
+                let lat = atan2(n.y, rect.w * length(n.xz));
+                let my = 0.5 - asinh(tan(clamp(lat,-1.56,1.56))) / 6.2831853;
+                let xy = vec2<f32>(fract(uv.x - rect.x), my - rect.y) / rect.z;
+                if my >= 0.0 && my <= 1.0 && all(xy >= vec2<f32>(0.0)) && all(xy <= vec2<f32>(1.0)) {
+                    let tile = textureSampleLevel(tile_map,tile_sampler,xy,0.0);
+                    let edge = min(xy, 1.0 - xy);
+                    let weight = tile.a * smoothstep(0.0,0.025,min(edge.x,edge.y));
+                    pbr.material.base_color = vec4<f32>(mix(pbr.material.base_color.rgb,tile.rgb,weight),pbr.material.base_color.a);
+                }
             }
             if surface.rings.w > 0.0 { transmission = ring_shadow(n); }
         }

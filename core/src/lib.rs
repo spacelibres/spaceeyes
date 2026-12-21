@@ -95,6 +95,8 @@ mod sky_render;
 #[cfg(feature = "browser-render")]
 mod solar_lighting;
 mod state;
+#[cfg(feature = "browser-render")]
+mod surface_tiles;
 pub use clock::SimulationClock;
 pub use state::ObjectState;
 mod stellar_tuning;
@@ -169,6 +171,8 @@ pub struct Core {
     cinema: bool,
     #[cfg(feature = "browser-render")]
     guide: sky_guide::Guide,
+    #[cfg(feature = "browser-render")]
+    tiles: surface_tiles::Stream,
     #[cfg(feature = "browser-render")]
     observer: Option<observatory::Observer>,
     #[cfg(feature = "browser-render")]

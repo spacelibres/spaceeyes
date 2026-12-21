@@ -99,6 +99,14 @@ impl WasmCore {
         Ok(())
     }
     #[cfg(feature = "browser-render")]
+    pub fn renderer_tile_view(&self) -> Result<String, String> {
+        Ok(self.lock()?.tiles.view.clone())
+    }
+    #[cfg(feature = "browser-render")]
+    pub fn renderer_tiles(&self, body: &str, json: &str, rgba: Vec<u8>) -> Result<(), String> {
+        self.lock()?.tiles.set(body, json, rgba)
+    }
+    #[cfg(feature = "browser-render")]
     pub fn renderer_sky_guide(&self, json: &str) -> Result<(), String> {
         let data = crate::sky_guide::Catalog::parse(json)?;
         self.lock()?.guide.catalog = Some(data);

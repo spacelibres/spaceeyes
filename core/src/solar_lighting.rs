@@ -34,6 +34,9 @@ pub(crate) struct SolarSample {
     #[texture(106)]
     #[sampler(107)]
     cloud_flow: Option<Handle<Image>>,
+    #[texture(108)]
+    #[sampler(109)]
+    tiles: Option<Handle<Image>>,
 }
 // Binding 101. Effective optical parameters for the visible surface or cloud
 // deck, not measured BRDFs. RGB in linear space, twilight width in sin(elevation).
@@ -51,6 +54,7 @@ pub(crate) struct SurfaceResponse {
     // Body-local direction to Sun in unit sphere coordinates, outer radius.
     rings: Vec4,
     atmosphere: Vec4,
+    tile_rect: Vec4,
 }
 
 fn surface_response(id: &str, gain: f32) -> SurfaceResponse {
@@ -74,6 +78,7 @@ fn surface_response(id: &str, gain: f32) -> SurfaceResponse {
         detail: Vec4::ZERO,
         rings: Vec4::ZERO,
         atmosphere: Vec4::ZERO,
+        tile_rect: Vec4::ZERO,
     }
 }
 
@@ -108,6 +113,7 @@ struct Key {
 #[derive(Component)]
 pub(crate) struct SolarBinding {
     key: Key,
+    tile: bool,
     body: String,
     source: Handle<StandardMaterial>,
 }
@@ -149,6 +155,7 @@ fn cloud_loop_pauses_reverses_and_limits_fast_playback() {
 #[derive(Resource, Default)]
 pub(crate) struct SolarMaterials {
     owned: HashMap<Key, Handle<SolarMaterial>>,
+    pub(crate) overlay: Option<(String, Vec4, Handle<Image>)>,
     cloud_motion: CloudMotion,
     cloud_flow: Option<Handle<Image>>,
     streaming: HashMap<Key, DetailLod>,
@@ -417,7 +424,11 @@ pub(crate) fn sync_solar_materials(
     camera: Query<&GlobalTransform, With<crate::renderer::DisplayCamera>>,
     mut atlas: Local<Option<Handle<Image>>>,
     bound: Query<(&SolarBinding, Option<&GlobalTransform>)>,
-    hierarchy: Query<(Option<&ChildOf>, Option<&SceneObject>)>,
+    hierarchy: Query<(
+        Option<&ChildOf>,
+        Option<&SceneObject>,
+        Has<crate::surface_tiles::TileRoot>,
+    )>,
     mut cache: ResMut<SolarMaterials>,
 ) {
     let Ok(core) = store.0.lock() else {
@@ -482,18 +493,20 @@ pub(crate) fn sync_solar_materials(
             && let Some(mut material) = materials.get_mut(handle)
         {
             let mut exposure = exposure_for(&binding.body);
-            if matches!(
-                binding.body.as_str(),
-                "earth"
-                    | "mercury"
-                    | "venus"
-                    | "mars"
-                    | "jupiter"
-                    | "saturn"
-                    | "uranus"
-                    | "neptune"
-            ) && let (Some(server), Some(model), Some(view)) =
-                (&server, transform, camera.iter().next())
+            if !binding.tile
+                && matches!(
+                    binding.body.as_str(),
+                    "earth"
+                        | "mercury"
+                        | "venus"
+                        | "mars"
+                        | "jupiter"
+                        | "saturn"
+                        | "uranus"
+                        | "neptune"
+                )
+                && let (Some(server), Some(model), Some(view)) =
+                    (&server, transform, camera.iter().next())
             {
                 let (scale, rotation, _) = model.to_scale_rotation_translation();
                 let radius = scale.abs().max_element();
@@ -587,6 +600,18 @@ pub(crate) fn sync_solar_materials(
                     }
                 }
             }
+            if binding.tile {
+                exposure = surface_response("", 1.);
+            } else if let Some((body, rect, map)) = &cache.overlay
+                && body == &binding.body
+            {
+                exposure.tile_rect = *rect;
+                if material.extension.tiles.as_ref() != Some(map) {
+                    material.extension.tiles = Some(map.clone());
+                }
+            } else if material.extension.tiles.is_some() {
+                material.extension.tiles = None;
+            }
             if material.extension.exposure != exposure {
                 material.extension.exposure = exposure;
             }
@@ -609,13 +634,15 @@ pub(crate) fn sync_solar_materials(
         }
         let mut current = Some(entity);
         let mut owner = None;
+        let mut tile = false;
         for _ in 0..128 {
             let Some(entity) = current else {
                 break;
             };
-            let Ok((parent, object)) = hierarchy.get(entity) else {
+            let Ok((parent, object, is_tile)) = hierarchy.get(entity) else {
                 break;
             };
+            tile |= is_tile;
             if let Some(object) = object {
                 owner = Some((entity, object));
                 break;
@@ -658,6 +685,7 @@ pub(crate) fn sync_solar_materials(
                         aux_map: None,
                         detail: None,
                         cloud_flow: None,
+                        tiles: None,
                         exposure: exposure_for(&object.id),
                     },
                 })
@@ -669,6 +697,7 @@ pub(crate) fn sync_solar_materials(
             .insert((
                 MeshMaterial3d(material),
                 SolarBinding {
+                    tile,
                     key,
                     body: object.id.clone(),
                     source: handle.0.clone(),

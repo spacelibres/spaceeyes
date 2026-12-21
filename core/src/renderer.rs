@@ -258,6 +258,7 @@ pub(crate) fn create_browser_app(
         23.0 / 255.0,
         33.0 / 255.0,
     )));
+    crate::surface_tiles::install(&mut app);
     app.add_plugins(display_plugins(canvas))
         .insert_resource(visible_workspace_winit_settings())
         .add_plugins(CoreScenePlugin(core))

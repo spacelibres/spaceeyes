@@ -1,4 +1,5 @@
 "use client";
+import SurfaceOptions,{LayerCredit} from "./surface-options";
 import {
   createContext,
   useContext,
@@ -135,6 +136,7 @@ export function PreferencesMenu() {
   const title = t.language + " · " + t.theme;
   return (
     <div className="appearance">
+      <LayerCredit />
       <button
         className="appearance-toggle"
         popoverTarget="appearance-panel"
@@ -190,6 +192,7 @@ export function PreferencesMenu() {
             ))}
           </select>
         </label>
+        <SurfaceOptions language={language}/>
         <label className="sky-guide-option">
           {t.constellations}
           <input type="checkbox" checked={constellations}
