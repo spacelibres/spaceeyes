@@ -1,5 +1,6 @@
 #import bevy_pbr::{
     mesh_view_bindings::view,
+    mesh_functions::get_local_from_world,
     pbr_types::PbrInput,
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
@@ -213,6 +214,27 @@ fn inspection_fill(p: PbrInput, lit: vec3<f32>, radius: f32) -> vec3<f32> {
     return mix(lit, exposed, proximity);
 }
 
+// Match the continuous 256px Mercator zoom before tile rounding or source
+// limits. Use the camera, so pending tiles and the offline globe fade alike.
+fn earth_imagery_weight(in: VertexOutput) -> f32 {
+    if surface.optics.w <= 0.0 { return 0.0; }
+#ifdef VERTEX_OUTPUT_INSTANCE_INDEX
+    let eye = (get_local_from_world(in.instance_index) * vec4<f32>(view.world_position,1.0)).xyz;
+    let height = max(length(eye) - 1.0, 0.00001);
+    let horizontal = length(eye.xz);
+    let polar_ratio = 6356.752 / 6378.137;
+    let cos_lat = horizontal / max(length(vec2<f32>(horizontal,eye.y / polar_ratio)),0.00001);
+    let pixels = view.viewport.w * abs(view.clip_from_view[1].y) * 0.5;
+    // Preserve the global view on large displays and cover polar close-ups
+    // even where Web Mercator has no imagery.
+    let zoom = log2(max(1.0, 6.2831853 * cos_lat * pixels / (256.0 * height)));
+    let by_zoom = smoothstep(5.0,7.0,zoom) * (1.0 - smoothstep(0.65,1.4,height));
+    return max(by_zoom, 1.0 - smoothstep(0.15,0.65,height));
+#else
+    return 0.0;
+#endif
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr = pbr_input_from_standard_material(in, is_front);
@@ -221,13 +243,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if (pbr.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) != 0u {
         out.color = pbr.material.base_color;
     } else {
+        let imagery = earth_imagery_weight(in);
         var layers = vec3<f32>(0.0);
         var transmission = 1.0;
 #ifdef VERTEX_UVS_A
         if surface.tile_rect.z > 0.0 || surface.detail.x > 0.0 || surface.earth.x > 0.0 || surface.rings.w > 0.0 {
             let n = globe_normal(in.uv);
             let uv = geographic_uv(n);
-            if surface.earth.x > 0.0 { layers = earth_layers(uv); }
+            if imagery < 1.0 && surface.earth.x > 0.0 { layers = earth_layers(uv); }
             if surface.detail.x > 0.0 {
                 let coord = cloud_uv(uv + vec2<f32>(surface.detail.y,0.0), n.y);
                 var color = textureSampleLevel(detail_map, detail_sampler, coord, 0.0).rgb;
@@ -253,6 +276,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             if surface.rings.w > 0.0 { transmission = ring_shadow(n); }
         }
 #endif
+        // Save the actual composite before clouds, specular, night emission
+        // and camera fill. The near path keeps the standard output transform.
+        let ground = pbr.material.base_color;
+        if imagery >= 1.0 {
+            out.color = main_pass_post_lighting_processing(pbr, ground);
+            return out;
+        }
         pbr = planetary_material(pbr, layers);
         var incident = solar_direction;
         incident.radiometry.y *= transmission;
@@ -261,7 +291,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Camera fill is calibrated at the planet center. Its inverse-square
         // gain can saturate a nearby surface. Bound excess illumination by
         // albedo while preserving shadow contrast and specular headroom.
-        if surface.earth.x > 0.0 && surface.tile_rect.z > 0.0 {
+        if surface.optics.w > 0.0 && imagery > 0.0 {
             let base = pbr.material.base_color.rgb;
             let peak = max(rgb.r, max(rgb.g, rgb.b));
             let albedo = max(base.r, max(base.g, base.b));
@@ -270,14 +300,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let shoulder = 0.045 + 0.20 * albedo;
             let bounded = knee + shoulder * (1.0 - shoulder / (shoulder + excess));
             let safe = rgb / max(peak, 0.0001) * min(peak, bounded);
-            rgb = mix(safe, base * 1.35, smoothstep(2.0, 8.0, peak));
+            rgb = mix(rgb, safe, smoothstep(0.0, 0.25, imagery));
         }
         if surface.earth.x > 0.0 && solar_direction.radiometry.x > 0.0 {
             let night = 1.0 - smoothstep(-0.16, 0.035, dot(pbr.N, solar_direction.direction.xyz));
             let lights = layers.g * layers.g * night * surface.earth.x * (1.0 - 0.87 * layers.b);
             rgb += vec3<f32>(1.0,0.62,0.25) * lights;
         }
-        out.color = vec4<f32>(inspection_fill(pbr, atmospheric_light(pbr, rgb), solar_direction.radiometry.w), lit.a);
+        let shaded = inspection_fill(pbr, atmospheric_light(pbr, rgb), solar_direction.radiometry.w);
+        out.color = vec4<f32>(mix(shaded, ground.rgb, imagery), lit.a);
     }
     out.color = main_pass_post_lighting_processing(pbr, out.color);
     return out;
