@@ -1,0 +1,14 @@
+[package]
+name = "spaceeyes-mcp"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+license = "MIT"
+
+[dependencies]
+rmcp = { version = "=3.16.0", default-features = false, features = ["server", "macros", "transport-io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+spaceeyes-core = { path = "../core" }
+tokio = { version = "1", features = ["macros", "rt"] }

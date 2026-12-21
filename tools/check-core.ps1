@@ -43,6 +43,10 @@ try {
         Invoke-Check pwsh @('-NoProfile', '-File', 'tools/prepare-juno.ps1', '-Offline')
     }
     if ($Workspace) {
+        Invoke-Check cargo @('fmt', '--manifest-path', 'mcp/Cargo.toml', '--check')
+        Invoke-Check cargo @('clippy', '--manifest-path', 'mcp/Cargo.toml', '--locked', '--all-targets', '--', '-D', 'warnings')
+        Invoke-Check cargo @('build', '--manifest-path', 'mcp/Cargo.toml', '--locked')
+        Invoke-Check node @('--test', 'mcp/smoke.test.mjs')
         Invoke-Check node @('web/scripts/prepare-runtime.mjs')
         Invoke-Check node @('--test', 'web/lib/*.test.ts')
         Invoke-Check node @('--test', 'web/integration/*.test.ts')

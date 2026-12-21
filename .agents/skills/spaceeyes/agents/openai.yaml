@@ -1,0 +1,4 @@
+interface:
+  display_name: "SpaceEyes"
+  short_description: "Search SpaceEyes objects, convert time and link scenes"
+  default_prompt: "Use $spaceeyes to find an object and generate its SpaceEyes scene link."
