@@ -45,6 +45,21 @@ export const earthSources = [
     "2000-12-01/",
   ),
 ];
+export const maplibreDemo = {
+  id: "maplibre:countries",
+  zh: "MapLibre · 世界政区",
+  en: "MapLibre · Countries",
+  source: {
+    type: "vector",
+    scheme: "xyz",
+    tileSize: 512,
+    minzoom: 0,
+    maxzoom: 6,
+    tiles: ["https://demotiles.maplibre.org/tiles/{z}/{x}/{y}.pbf"],
+    attribution: "MapLibre Demo Tiles · Countries",
+  },
+};
 export function preset(body: string, id: string) {
+  if (body === "earth" && id === maplibreDemo.id) return maplibreDemo;
   return body === "earth" ? earthSources.find((s) => s.id === id) : undefined;
 }

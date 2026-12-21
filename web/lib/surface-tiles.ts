@@ -1,4 +1,4 @@
-import { earthSources, preset } from "./planet-sources.ts";
+import { earthSources, maplibreDemo, preset } from "./planet-sources.ts";
 // Data adapters only. The single Bevy camera and body-local transforms remain authoritative.
 export type View = {
   body: string;
@@ -58,18 +58,10 @@ export function configured(value: string | null): Config[] {
       list = raw.filter((c) => typeof c?.body === "string");
   } catch {}
   if (!list.some((c) => c.body === "earth"))
-    list.push({ body: "earth", map: autoEarth, models: "", opacity: 1 });
+    list.push({ body: "earth", map: maplibreDemo.id, models: "", opacity: 1 });
   return list;
 }
 
-// Preserve the existing ocean shading where the composite contains dark
-// water or empty pixels. Fade the local detail patch into the base globe.
-function blendDetail(ctx: CanvasRenderingContext2D) {
-  const edge = ctx.createRadialGradient(512, 512, 260, 512, 512, 510);
-  edge.addColorStop(0, "white");
-  edge.addColorStop(1, "transparent");
-  ctx.fillStyle = edge;
-}
 export function waterWeight(r: number, g: number, b: number) {
   const dark = clamp((Math.max(r, g, b) - 4) / 18, 0, 1);
   return (
@@ -95,12 +87,14 @@ function url(path: string, base: string) {
     throw Error("HTTPS required");
   return u.href.replace(/%7B/gi, "{").replace(/%7D/gi, "}");
 }
-async function bytes(path: string, signal: AbortSignal) {
+async function bytes(path: string, signal: AbortSignal, sparseVector = false) {
   const r = await fetch(path, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     credentials: "omit",
     referrerPolicy: "no-referrer",
   });
+  // The official sparse vector set omits ocean tiles with no features.
+  if (sparseVector && r.status === 404) return new Uint8Array(0);
   if (!r.ok || !r.body) throw Error("HTTP " + r.status);
   const reader = r.body.getReader(),
     chunks: Uint8Array[] = [];
@@ -130,6 +124,8 @@ export function grid(v: View, s: Source) {
   const lat = Math.atan2(z, v.ratio * v.ratio * Math.hypot(x, y));
   const height = Math.max(0.00001, Math.hypot(x, y, z / v.ratio) - 1);
   const tile = s.tileSize ?? 512;
+  if (!Number.isInteger(tile) || tile < 64 || tile > 1024)
+    throw Error("Invalid tile size");
   const level = clamp(
     Math.ceil(
       Math.log2((2 * Math.PI * Math.cos(lat) * v.pixels) / (height * tile)),
@@ -139,13 +135,58 @@ export function grid(v: View, s: Source) {
   );
   if (!Number.isInteger(level) || level < 0 || level > 26)
     throw Error("Invalid zoom");
-  const n = 2 ** level,
-    count = Math.min(n, tile >= 512 ? 2 : 4);
+  const n = 2 ** level;
+  // Enclose the projected viewport in a spherical cap. The corner ray
+  // either intersects the globe or misses it beyond the apparent limb.
+  const half = Math.atan(Math.tan(v.fov / 2) * Math.hypot(1, v.aspect));
+  const distance = 1 + height;
+  const angle = Math.min(half, Math.asin(1 / distance));
+  const cap =
+    (Math.asin(Math.min(1, distance * Math.sin(angle))) - angle) * 1.02;
+  const a = Math.abs(lat);
+  const lonSpan =
+    a + cap >= Math.PI / 2
+      ? Math.PI
+      : Math.asin(Math.min(1, Math.sin(cap) / Math.cos(a)));
+  const merc = (phi: number) =>
+    clamp(Math.asinh(Math.tan(Math.min(phi, 1.48442223))), -Math.PI, Math.PI);
+  const span =
+    Math.max(lonSpan, merc(a + cap) - merc(a), merc(a) - merc(a - cap)) /
+    Math.PI;
+  // Round outward with half a tile of pan margin. A larger footprint
+  // is filled from ancestors in the same source, never a smaller patch.
+  const maxCount = Math.max(4, Math.min(16, Math.floor(4096 / tile)));
+  const step =
+    2 **
+    Math.min(
+      level - (s.minzoom ?? 0),
+      Math.max(0, Math.ceil(Math.log2((span * n) / (maxCount - 1)))),
+    );
+  const count = Math.min(
+    n,
+    step * Math.max(2, 2 * Math.ceil((span * n) / (2 * step) + 0.5)),
+  );
+  const side = Math.min(4096, Math.ceil((count / step) * tile));
+  if (count / step > 16) throw Error("Viewport exceeds tile budget");
   const u = 0.5 + Math.atan2(y, x) / (2 * Math.PI),
-    w = 0.5 - Math.asinh(Math.tan(lat)) / (2 * Math.PI);
-  const left = Math.round(u * n - count / 2),
-    top = clamp(Math.round(w * n - count / 2), 0, n - count);
-  return { left, top, n, level, count, rect: [left / n, top / n, count / n] };
+    w = clamp(0.5 - Math.asinh(Math.tan(lat)) / (2 * Math.PI), 0, 1);
+  const left =
+      count === n ? 0 : Math.round((u * n) / step - count / (2 * step)) * step,
+    top = clamp(
+      Math.round((w * n) / step - count / (2 * step)) * step,
+      0,
+      n - count,
+    );
+  return {
+    left,
+    top,
+    n,
+    level,
+    count,
+    side,
+    step,
+    rect: [left / n, top / n, count / n],
+  };
 }
 export function address(
   template: string,
@@ -185,6 +226,14 @@ async function layers(path: string, signal: AbortSignal) {
   return out;
 }
 type Grid = ReturnType<typeof grid>;
+function overlaps(a: Grid, b: Grid) {
+  if (a.level !== b.level || a.step !== b.step || a.count !== b.count)
+    return false;
+  const dx = Math.abs(a.left - b.left) % a.n;
+  return (
+    Math.max(Math.min(dx, a.n - dx), Math.abs(a.top - b.top)) < a.count / 2
+  );
+}
 async function draw(
   g: Grid,
   l: Awaited<ReturnType<typeof layers>>[number],
@@ -198,14 +247,19 @@ async function draw(
     !Number.isInteger(source.maxzoom ?? 22)
   )
     throw Error("Invalid zoom");
-  const z = clamp(g.level, source.minzoom ?? 0, source.maxzoom ?? 22);
+  const z = clamp(
+    g.level - Math.log2(g.step),
+    source.minzoom ?? 0,
+    source.maxzoom ?? 22,
+  );
   if (z < (layer.minzoom ?? 0) || z >= (layer.maxzoom ?? 27)) return;
   const scale = 2 ** z / g.n,
-    size = 1024 / (scale * g.count);
+    size = g.side / (scale * g.count);
   if (scale > 4 || !Number.isInteger(z) || z < 0 || z > 26)
     throw Error("Incompatible zoom");
   ctx.globalAlpha = clamp(layer.paint?.["raster-opacity"] ?? 1, 0, 1);
   const jobs: (() => Promise<void>)[] = [];
+  if (Math.ceil(scale * g.count) > 18) throw Error("Layer exceeds tile budget");
   for (let y = Math.floor(g.top * scale); y < (g.top + g.count) * scale; y++) {
     for (
       let x = Math.floor(g.left * scale);
@@ -230,14 +284,24 @@ async function draw(
       jobs.push(async () => {
         let bitmap = cache.get(path);
         if (!bitmap) {
-          const data = await bytes(path, signal);
-          bitmap = await createImageBitmap(new Blob([data]));
+          const data = await bytes(
+            path,
+            signal,
+            source === maplibreDemo.source,
+          );
+          bitmap =
+            source === maplibreDemo.source
+              ? await (await import("./maplibre-demo.ts")).countryTile(data)
+              : await createImageBitmap(new Blob([data]));
           if (signal.aborted || bitmap.width > 1024 || bitmap.height > 1024) {
             bitmap.close();
             throw Error("Invalid tile");
           }
           cache.set(path, bitmap);
-          while (cache.size > 40) {
+          while (
+            cache.size >
+            Math.min(256, Math.floor(16777216 / (bitmap.width * bitmap.height)))
+          ) {
             const first = cache.keys().next().value!;
             cache.get(first)?.close();
             cache.delete(first);
@@ -254,6 +318,7 @@ async function draw(
     }
   }
   if (!jobs.length) return;
+  const total = jobs.length;
   let success = 0;
   await Promise.all(
     Array.from({ length: 4 }, async () => {
@@ -267,7 +332,8 @@ async function draw(
       }
     }),
   );
-  if (!success) throw Error("Raster unavailable");
+  if (success !== total)
+    throw Error("Incomplete tiles " + success + "/" + total);
 }
 export function multiply(a: number[], b: number[]) {
   return identity.map((_, i) =>
@@ -387,7 +453,7 @@ export function connectTiles(core: Core) {
     root: Tile | undefined;
   const loaded = new Map<string, number>(),
     cache = new Map<string, ImageBitmap>();
-  let pending: { controller: AbortController; level: number } | undefined;
+  let pending: { controller: AbortController; grid: Grid } | undefined;
   let last = "",
     busy = false,
     retry = 0;
@@ -450,25 +516,54 @@ export function connectTiles(core: Core) {
         }
         signal.throwIfAborted();
         const g = grid(v, raster[0].source);
-        const id = g.level + "/" + g.left + "/" + g.top + "/" + c.opacity;
+        const id = [
+          g.level - Math.log2(g.step),
+          g.left,
+          g.top,
+          g.count,
+          g.n,
+          c.opacity,
+        ].join("/");
         if (id !== last) {
           const canvas = document.createElement("canvas");
-          canvas.width = canvas.height = 1024;
+          canvas.width = canvas.height = g.side;
           const ctx = canvas.getContext("2d")!;
           const controller = new AbortController();
-          pending = { controller, level: g.level };
+          pending = { controller, grid: g };
           const request = AbortSignal.any([signal, controller.signal]);
+          // A coarse full-world pass keeps the entire globe covered while
+          // the first batch of official vector tiles arrives.
+          if (selected === maplibreDemo && !last && g.level > 1) {
+            const world = grid(v, { tileSize: 512, minzoom: 1, maxzoom: 1 });
+            const preview = document.createElement("canvas");
+            preview.width = preview.height = world.side;
+            const context = preview.getContext("2d")!;
+            await draw(world, raster[0], context, request, cache);
+            request.throwIfAborted();
+            context.globalCompositeOperation = "destination-in";
+            context.globalAlpha = c.opacity;
+            context.fillRect(0, 0, world.side, world.side);
+            send(
+              v.body,
+              { raster: world.rect },
+              new Uint8Array(
+                context.getImageData(0, 0, world.side, world.side).data.buffer,
+              ),
+            );
+            last = "1/preview";
+            credit = selected.source.attribution;
+            report("MapLibre z1 · " + credit);
+          }
           for (const l of raster) await draw(g, l, ctx, request, cache);
           request.throwIfAborted();
           signal.throwIfAborted();
           ctx.globalCompositeOperation = "destination-in";
           ctx.globalAlpha = c.opacity;
-          if (auto) blendDetail(ctx);
-          ctx.fillRect(0, 0, 1024, 1024);
+          ctx.fillRect(0, 0, g.side, g.side);
           const rgba = new Uint8Array(
-            ctx.getImageData(0, 0, 1024, 1024).data.buffer,
+            ctx.getImageData(0, 0, g.side, g.side).data.buffer,
           );
-          if (auto) {
+          if (auto && g.level > 8) {
             for (let i = 0; i < rgba.length; i += 4)
               if (rgba[i + 3] && rgba[i + 1] < 110)
                 rgba[i + 3] *= waterWeight(rgba[i], rgba[i + 1], rgba[i + 2]);
@@ -523,7 +618,9 @@ export function connectTiles(core: Core) {
         issues.push("3D Tiles " + String(e));
       }
     signal.throwIfAborted();
-    if (issues.length) retry = Date.now() + 10000;
+    if (issues.length)
+      retry =
+        Date.now() + (issues[0].includes("Incomplete tiles") ? 1500 : 10000);
     const status = [
       last && "MapLibre z" + last.split("/")[0],
       root && "GLB × " + loaded.size,
@@ -544,10 +641,16 @@ export function connectTiles(core: Core) {
       current = c?.body ?? "";
     }
     if (!v || !c) return;
-    if (busy && pending && raster) {
+    if (
+      busy &&
+      pending &&
+      raster?.[0].source &&
+      (c.map === autoEarth || preset(v.body, c.map))
+    ) {
       const source =
         c.map === autoEarth ? automaticSource(v)?.source : raster[0].source;
-      if (!source || grid(v, source).level !== pending.level)
+      const prev = pending.grid;
+      if (!source || !overlaps(prev, grid(v, source)))
         pending.controller.abort();
     }
     if (busy || Date.now() < retry) return;

@@ -4,7 +4,6 @@ import {
   waterWeight,
   automaticSource,
   configured,
-  autoEarth,
   grid,
   address,
   select,
@@ -53,7 +52,7 @@ test("3D Tiles selects by error, respects hierarchy and culls far hemisphere", (
   assert.throws(() => validateGlb(new Uint8Array(32)));
 });
 
-import { earthSources, preset } from "./planet-sources.ts";
+import { earthSources, maplibreDemo, preset } from "./planet-sources.ts";
 test("Earth presets respect NASA row order, zoom caps and planet isolation", () => {
   assert.equal(new Set(earthSources.map((s) => s.id)).size, 4);
   for (const entry of earthSources) {
@@ -69,8 +68,8 @@ test("Earth presets respect NASA row order, zoom caps and planet isolation", () 
   assert.equal(preset("earth", ""), undefined);
 });
 
-test("default Earth refines past the local globe and steps back down on zoom out", () => {
-  assert.equal(configured("[]")[0].map, autoEarth);
+test("automatic imagery refines past the local globe and steps back down on zoom out", () => {
+  assert.equal(configured("[]")[0].map, maplibreDemo.id);
   assert.equal(configured('[{"body":"earth","map":""}]')[0].map, "");
   assert.equal(automaticSource({ ...view, body: "mars" }), undefined);
   const levels = [3, 2, 1.2, 1.05, 1.001, 2, 3].map((x) => {
@@ -88,4 +87,33 @@ test("automated detail keeps ocean and no-data transparent while retaining land"
   assert.equal(waterWeight(0, 0, 0), 0);
   assert.equal(waterWeight(106, 116, 92), 1);
   assert.equal(waterWeight(32, 54, 28), 1);
+});
+
+test("official MapLibre vector tiles are direct XYZ and Earth-only", () => {
+  assert.equal(preset("earth", maplibreDemo.id), maplibreDemo);
+  assert.equal(preset("moon", maplibreDemo.id), undefined);
+  assert.equal(
+    address(maplibreDemo.source.tiles[0], 4, 2, 3),
+    "https://demotiles.maplibre.org/tiles/4/2/3.pbf",
+  );
+  assert.equal(
+    configured('[{"body":"earth","map":"auto:earth"}]')[0].map,
+    "auto:earth",
+  );
+});
+test("atlas encloses the visible surface instead of a fixed four-tile patch", () => {
+  for (const aspect of [0.55, 1, 1.78, 2.4])
+    for (const distance of [1.01, 1.04, 1.2, 1.8, 3]) {
+      const v = { ...view, aspect, eye: [distance, 0, 0] };
+      const g = grid(v, { tileSize: 256, maxzoom: 12 });
+      const half = Math.min(
+        Math.atan(Math.tan(v.fov / 2) * aspect),
+        Math.asin(1 / distance),
+      );
+      const span =
+        (Math.asin(Math.min(1, distance * Math.sin(half))) - half) / Math.PI;
+      assert.ok(g.rect[2] >= span);
+      assert.ok(g.side <= 4096 && g.side > 0);
+      assert.equal(g.left % g.step, 0);
+    }
 });

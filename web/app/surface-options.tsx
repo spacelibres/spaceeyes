@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { earthSources, preset } from "../lib/planet-sources.ts";
+import { earthSources, maplibreDemo, preset } from "../lib/planet-sources.ts";
 import {
   autoEarth,
   configured,
@@ -106,6 +106,9 @@ export default function SurfaceOptions({ language }: { language: string }) {
               apply({ ...item, map, opacity: item.opacity || 1 });
             }}
           >
+            <option value={maplibreDemo.id}>
+              {zh ? maplibreDemo.zh : maplibreDemo.en}
+            </option>
             <option value={autoEarth}>
               {zh ? "自动高清 · 随缩放加载" : "Auto HD · Zoom detail"}
             </option>
@@ -119,7 +122,12 @@ export default function SurfaceOptions({ language }: { language: string }) {
           </select>
         </label>
       )}
-      {selected && <small>NASA GIBS · Z0–{selected.source.maxzoom}</small>}
+      {selected && (
+        <small>
+          {selected === maplibreDemo ? "MapLibre" : "NASA GIBS"} · Z0–
+          {selected.source.maxzoom}
+        </small>
+      )}
       <label>
         {zh ? "影像不透明度" : "Opacity"} · {Math.round(item.opacity * 100)}%
         <input

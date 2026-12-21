@@ -17,6 +17,23 @@ use bevy::{
 };
 use std::{collections::HashMap, path::Path};
 
+// Keep the three-coordinate wire format. A square atlas covers both
+// viewport axes and must fit the browser texture and upload budget.
+fn raster_side(bytes: usize) -> Option<u32> {
+    let side = (bytes / 4).isqrt();
+    (side > 0 && side <= 4096 && side * side * 4 == bytes).then_some(side as u32)
+}
+
+#[test]
+fn validate_square_raster_uploads() {
+    for side in [1024, 1536, 2048, 4096] {
+        assert_eq!(raster_side(side * side * 4), Some(side as u32));
+    }
+    for bytes in [0, 7, 1024 * 1024 * 4 - 1, 4097 * 4097 * 4] {
+        assert_eq!(raster_side(bytes), None);
+    }
+}
+
 type Payload = ([f32; 16], Vec<u8>);
 #[derive(Default)]
 pub(crate) struct Stream {
@@ -46,7 +63,7 @@ impl Stream {
         }
         match serde_json::from_str(json).map_err(|e| e.to_string())? {
             Packet::Raster([x, y, size])
-                if data.len() == 1024 * 1024 * 4 && size > 0. && size <= 1. =>
+                if raster_side(data.len()).is_some() && size > 0. && size <= 1. =>
             {
                 self.image = Some((Vec4::new(x, y, size, polar_ratio(body) as f32), data));
             }
@@ -183,10 +200,11 @@ fn sync(
     };
     stream.view = json;
     if let Some((rect, data)) = stream.image.take() {
+        let side = raster_side(data.len()).expect("validated raster");
         let image = Image::new(
             Extent3d {
-                width: 1024,
-                height: 1024,
+                width: side,
+                height: side,
                 depth_or_array_layers: 1,
             },
             TextureDimension::D2,

@@ -269,7 +269,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 if my >= 0.0 && my <= 1.0 && all(xy >= vec2<f32>(0.0)) && all(xy <= vec2<f32>(1.0)) {
                     let tile = textureSampleLevel(tile_map,tile_sampler,xy,0.0);
                     let edge = min(xy, 1.0 - xy);
-                    let weight = tile.a * smoothstep(0.0,0.025,min(edge.x,edge.y));
+                    let weight = tile.a * select(smoothstep(0.0,0.008,min(edge.x,edge.y)),1.0,rect.z >= 1.0);
                     pbr.material.base_color = vec4<f32>(mix(pbr.material.base_color.rgb,tile.rgb,weight),pbr.material.base_color.a);
                 }
             }
