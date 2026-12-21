@@ -214,24 +214,45 @@ fn inspection_fill(p: PbrInput, lit: vec3<f32>, radius: f32) -> vec3<f32> {
     return mix(lit, exposed, proximity);
 }
 
-// Match the continuous 256px Mercator zoom before tile rounding or source
-// limits. Use the camera, so pending tiles and the offline globe fade alike.
-fn earth_imagery_weight(in: VertexOutput) -> f32 {
-    if surface.optics.w <= 0.0 { return 0.0; }
+// Both weights are camera-wide. Never feather detail around the cursor or
+// let a previous close-up atlas form a bright/dark island while zooming out.
+fn earth_weights(in: VertexOutput) -> vec2<f32> {
+    if surface.optics.w <= 0.0 { return vec2<f32>(0.0, 1.0); }
 #ifdef VERTEX_OUTPUT_INSTANCE_INDEX
     let eye = (get_local_from_world(in.instance_index) * vec4<f32>(view.world_position,1.0)).xyz;
-    let height = max(length(eye) - 1.0, 0.00001);
+    let distance = max(length(eye), 1.00001);
+    let height = distance - 1.0;
+    // Finish the transition before the camera light concentrates on the
+    // ground. The same response applies to pending, offline and polar views.
     let horizontal = length(eye.xz);
-    let polar_ratio = 6356.752 / 6378.137;
-    let cos_lat = horizontal / max(length(vec2<f32>(horizontal,eye.y / polar_ratio)),0.00001);
+    let cos_lat = horizontal / max(length(vec2<f32>(horizontal,eye.y / 0.9966472)),0.00001);
     let pixels = view.viewport.w * abs(view.clip_from_view[1].y) * 0.5;
-    // Preserve the global view on large displays and cover polar close-ups
-    // even where Web Mercator has no imagery.
     let zoom = log2(max(1.0, 6.2831853 * cos_lat * pixels / (256.0 * height)));
-    let by_zoom = smoothstep(5.0,7.0,zoom) * (1.0 - smoothstep(0.65,1.4,height));
-    return max(by_zoom, 1.0 - smoothstep(0.15,0.65,height));
+    let imagery = (1.0 - smoothstep(0.65, 1.4, height)) * max(
+        smoothstep(4.0, 5.5, zoom), 1.0 - smoothstep(0.65, 1.1, height));
+    let rect = surface.tile_rect;
+    if rect.z <= 0.0 || rect.z >= 1.0 { return vec2<f32>(imagery, 1.0); }
+
+    // Mirror grid()'s diagonal ray and Web Mercator bounds. Compare the
+    // current footprint with the uploaded atlas, not the requested LOD.
+    let half_angle = atan(length(view.viewport.zw) / (view.viewport.w * abs(view.clip_from_view[1].y)));
+    let angle = min(half_angle, asin(1.0 / distance));
+    let cap = asin(min(1.0, distance * sin(angle))) - angle;
+    let lat = atan2(eye.y, rect.w * length(eye.xz));
+    let tau = 6.2831853;
+    let u = 0.5 + atan2(-eye.z, eye.x) / tau;
+    let dx = abs(fract(u - rect.x - rect.z * 0.5 + 0.5) - 0.5);
+    let span = asin(min(1.0, sin(cap) / max(0.00001, cos(lat)))) / tau;
+    let north = 0.5 - asinh(tan(min(1.48442223, lat + cap))) / tau;
+    let south = 0.5 - asinh(tan(max(-1.48442223, lat - cap))) / tau;
+    // A Mercator limit cannot be extended by another tile.
+    let top = select(north - rect.y, 1.0, rect.y <= 0.0);
+    let bottom = select(rect.y + rect.z - south, 1.0, rect.y + rect.z >= 1.0);
+    let margin = min(rect.z * 0.5 - dx - span, min(top, bottom));
+    let coverage = smoothstep(-0.008, 0.008, margin / rect.z);
+    return vec2<f32>(imagery, coverage);
 #else
-    return 0.0;
+    return vec2<f32>(0.0, 1.0);
 #endif
 }
 
@@ -243,7 +264,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if (pbr.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) != 0u {
         out.color = pbr.material.base_color;
     } else {
-        let imagery = earth_imagery_weight(in);
+        let weights = earth_weights(in);
+        let imagery = weights.x;
         var layers = vec3<f32>(0.0);
         var transmission = 1.0;
 #ifdef VERTEX_UVS_A
@@ -261,7 +283,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 pbr.material.base_color = vec4<f32>(mix(pbr.material.base_color.rgb, color, surface.detail.x),pbr.material.base_color.a);
             }
             let rect = surface.tile_rect;
-            if rect.z > 0.0 {
+            if rect.z > 0.0 && weights.y > 0.0 {
                 // Geodetic latitude from the parametric latitude of the oblate mesh.
                 let lat = atan2(n.y, rect.w * length(n.xz));
                 let my = 0.5 - asinh(tan(clamp(lat,-1.56,1.56))) / 6.2831853;
@@ -269,7 +291,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 if my >= 0.0 && my <= 1.0 && all(xy >= vec2<f32>(0.0)) && all(xy <= vec2<f32>(1.0)) {
                     let tile = textureSampleLevel(tile_map,tile_sampler,xy,0.0);
                     let edge = min(xy, 1.0 - xy);
-                    let weight = tile.a * select(smoothstep(0.0,0.008,min(edge.x,edge.y)),1.0,rect.z >= 1.0);
+                    let weight = weights.y * tile.a * select(smoothstep(0.0,0.008,min(edge.x,edge.y)),1.0,rect.z >= 1.0);
                     pbr.material.base_color = vec4<f32>(mix(pbr.material.base_color.rgb,tile.rgb,weight),pbr.material.base_color.a);
                 }
             }
