@@ -2448,9 +2448,26 @@ test("late forward-prefetch completion cannot restore cooldowns after a high-rat
 });
 
 
-test("a previously displayed secondary trail recovers a transient chunk failure without retrying never-available sources",async()=>{
+test("a previously displayed secondary trail recovers a transient chunk failure without retrying never-available sources",async(t)=>{
  const {SolarSystemData}=await import("../../platform/solar-system.ts");
  const fixtures=harness(),originalPrefetch=SolarSystemData.prototype.prefetchPosition;
+ const originalLoad=SolarSystemData.prototype.load;
+ const loads:Promise<void>[]=[];
+ t.after(()=>{
+  SolarSystemData.prototype.load=originalLoad;
+  SolarSystemData.prototype.prefetchPosition=originalPrefetch;
+ });
+ SolarSystemData.prototype.load=function(...args){
+  const task=originalLoad.apply(this,args);
+  if(armed&&args[0]?.includes("sc_noaa_21"))loads.push(task);
+  return task;
+ };
+ // Event-loop turns cannot guarantee completion of async digest and decode.
+ async function finishLoad(attempt:number) {
+  assert.equal(loads.length,attempt);
+  await loads[attempt-1];
+  await new Promise<void>(resolve=>setImmediate(resolve)); // host cleanup
+ }
  SolarSystemData.prototype.prefetchPosition=async()=>false;
  let cutoff:number|undefined,armed=false,recoveryRequests=0,neverAvailableRequests=0,done!:()=>void;
  const ready=new Promise<void>(resolve=>{done=resolve;});
@@ -2470,16 +2487,16 @@ test("a previously displayed secondary trail recovers a transient chunk failure 
   const before=fixtures.trails().filter(trail=>trail.id==="sc_noaa_21"&&trail.count>0).length;
   assert.ok(before>0,"recovery is restricted to a genuinely displayed trail");
   armed=true;app.play(true,3600);fixtures.step(4000);
-  for(let turn=0;turn<20;turn++)await new Promise<void>(resolve=>setImmediate(resolve));
+  await finishLoad(1);
   assert.equal(recoveryRequests,1);
   fixtures.step(4100);assert.equal(recoveryRequests,1,"existing one-second retry backoff remains bounded");
-  fixtures.step(5100);for(let turn=0;turn<20;turn++)await new Promise<void>(resolve=>setImmediate(resolve));
+  fixtures.step(5100);await finishLoad(2);
   for(let frame=1;frame<=40;frame++)fixtures.step(5100+frame*34);
-  assert.ok(recoveryRequests>=2,"failed status without coverage metadata does not permanently suppress recovery");
+  assert.equal(recoveryRequests,2,"failed status without coverage metadata does not permanently suppress recovery");
   assert.ok(fixtures.trails().filter(trail=>trail.id==="sc_noaa_21"&&trail.count>0).length>before);
   assert.equal(neverAvailableRequests,1,"never-available sources do not acquire new retries");
   assert.equal(fixtures.core().playing(),true);
- } finally {SolarSystemData.prototype.prefetchPosition=originalPrefetch;await app.dispose();}
+ } finally {await app.dispose();}
 });
 
 
