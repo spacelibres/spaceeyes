@@ -43,3 +43,19 @@ test("3D Tiles selects by error, respects hierarchy and culls far hemisphere", (
   );
   assert.throws(() => validateGlb(new Uint8Array(32)));
 });
+
+import { earthSources, preset } from "./planet-sources.ts";
+test("Earth presets respect NASA row order, zoom caps and planet isolation", () => {
+  assert.equal(new Set(earthSources.map((s) => s.id)).size, 4);
+  for (const entry of earthSources) {
+    assert.equal(preset("earth", entry.id), entry);
+    assert.equal(preset("mars", entry.id), undefined);
+    const s = entry.source;
+    assert.equal(s.type, "raster");
+    assert.equal(grid({ ...view, eye: [1.00001, 0, 0] }, s).level, s.maxzoom);
+    const tile = new URL(address(s.tiles[0], 3, 4, 5));
+    assert.equal(tile.host, "gibs.earthdata.nasa.gov");
+    assert.ok(tile.pathname.endsWith("Level" + s.maxzoom + "/3/5/4.jpeg"));
+  }
+  assert.equal(preset("earth", ""), undefined);
+});

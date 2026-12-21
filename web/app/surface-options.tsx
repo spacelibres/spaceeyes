@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { earthSources, preset } from "../lib/planet-sources.ts";
 import { key, type Config } from "../lib/surface-tiles.ts";
 
 const bodies = [
@@ -38,9 +39,12 @@ export default function SurfaceOptions({ language }: { language: string }) {
   const zh = language.startsWith("zh");
   const [item, set] = useState(empty("earth"));
 
+  const [advanced, showAdvanced] = useState(false);
+  const selected = preset(item.body, item.map);
   const [note, notify] = useState("");
   function choose(body: string) {
     set(saved().find((x) => x.body === body) ?? empty(body));
+    showAdvanced(body !== "earth");
     notify("");
   }
   useEffect(() => {
@@ -80,14 +84,31 @@ export default function SurfaceOptions({ language }: { language: string }) {
           </option>
         ))}
       </select>
-      <label>
-        MapLibre · XYZ / TileJSON
-        <input
-          value={item.map}
-          placeholder="https://…/{z}/{x}/{y}.webp"
-          onChange={(e) => set({ ...item, map: e.target.value.trim() })}
-        />
-      </label>
+      {item.body === "earth" && (
+        <label>
+          {zh ? "地球影像" : "Earth imagery"}
+          <select
+            value={selected?.id ?? (item.map ? "custom" : "")}
+            onChange={(e) => {
+              const map = e.target.value;
+              if (map === "custom") {
+                showAdvanced(true);
+                return;
+              }
+              apply({ ...item, map, opacity: item.opacity || 1 });
+            }}
+          >
+            <option value="">{zh ? "默认地表" : "Original surface"}</option>
+            {earthSources.map((s) => (
+              <option key={s.id} value={s.id}>
+                {zh ? s.zh : s.en}
+              </option>
+            ))}
+            <option value="custom">{zh ? "自定义…" : "Custom…"}</option>
+          </select>
+        </label>
+      )}
+      {selected && <small>NASA GIBS · Z0–{selected.source.maxzoom}</small>}
       <label>
         {zh ? "影像不透明度" : "Opacity"} · {Math.round(item.opacity * 100)}%
         <input
@@ -97,29 +118,53 @@ export default function SurfaceOptions({ language }: { language: string }) {
           step=".05"
           value={item.opacity}
           onChange={(e) => set({ ...item, opacity: Number(e.target.value) })}
+          onPointerUp={(e) =>
+            apply({ ...item, opacity: Number(e.currentTarget.value) })
+          }
+          onKeyUp={(e) =>
+            apply({ ...item, opacity: Number(e.currentTarget.value) })
+          }
         />
       </label>
-      <label>
-        3D Tiles 1.1 · GLB
-        <input
-          value={item.models}
-          placeholder="https://…/tileset.json"
-          onChange={(e) => set({ ...item, models: e.target.value.trim() })}
-        />
-      </label>
-      <small>
-        {zh
-          ? "仅使用可信公开地址，保存在本机。"
-          : "Trusted public URLs only · saved locally"}
-      </small>
-      <div>
-        <button type="button" onClick={() => apply(item)}>
-          {zh ? "应用" : "Apply"}
-        </button>
-        <button type="button" onClick={() => apply(empty(item.body))}>
-          {zh ? "清除" : "Clear"}
-        </button>
-      </div>
+      <details
+        open={advanced}
+        onToggle={(e) => showAdvanced(e.currentTarget.open)}
+      >
+        <summary>
+          {zh
+            ? "高级 · 自定义图源与 3D Tiles"
+            : "Advanced · Custom sources & 3D Tiles"}
+        </summary>
+        <label>
+          MapLibre · XYZ / TileJSON
+          <input
+            value={selected ? "" : item.map}
+            placeholder="https://…/{z}/{x}/{y}.webp"
+            onChange={(e) => set({ ...item, map: e.target.value.trim() })}
+          />
+        </label>
+        <label>
+          3D Tiles 1.1 · GLB
+          <input
+            value={item.models}
+            placeholder="https://…/tileset.json"
+            onChange={(e) => set({ ...item, models: e.target.value.trim() })}
+          />
+        </label>
+        <small>
+          {zh
+            ? "仅使用可信公开地址，保存在本机。"
+            : "Trusted public URLs only · saved locally"}
+        </small>
+        <div>
+          <button type="button" onClick={() => apply(item)}>
+            {zh ? "应用" : "Apply"}
+          </button>
+          <button type="button" onClick={() => apply(empty(item.body))}>
+            {zh ? "清除" : "Clear"}
+          </button>
+        </div>
+      </details>
       <output>{note}</output>
     </details>
   );

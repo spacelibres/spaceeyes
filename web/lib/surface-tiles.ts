@@ -1,3 +1,4 @@
+import { preset } from "./planet-sources.ts";
 // Data adapters only. The single Bevy camera and body-local transforms remain authoritative.
 export type View = {
   body: string;
@@ -367,12 +368,23 @@ export function connectTiles(core: Core) {
     report("");
   }
   function configure() {
+    const previous = config.find((c) => c.body === current);
     try {
       config = JSON.parse(localStorage.getItem(key) ?? "[]");
     } catch {
       config = [];
     }
     if (!Array.isArray(config)) config = [];
+    const next = config.find((c) => c.body === current);
+    if (
+      previous &&
+      next &&
+      previous.map === next.map &&
+      previous.models === next.models
+    ) {
+      if (previous.opacity !== next.opacity) last = "";
+      return;
+    }
     reset();
   }
   async function update(v: View, c: Config, signal: AbortSignal) {
@@ -380,13 +392,22 @@ export function connectTiles(core: Core) {
     if (c.map)
       try {
         if (!raster) {
-          const next = await layers(url(c.map, location.href), signal);
+          const selected = preset(v.body, c.map);
+          const next = selected
+            ? [
+                {
+                  source: selected.source,
+                  layer: { source: selected.id, type: "raster" },
+                  template: selected.source.tiles[0],
+                },
+              ]
+            : await layers(url(c.map, location.href), signal);
           signal.throwIfAborted();
           raster = next;
         }
         signal.throwIfAborted();
         const g = grid(v, raster[0].source);
-        const id = g.level + "/" + g.left + "/" + g.top;
+        const id = g.level + "/" + g.left + "/" + g.top + "/" + c.opacity;
         if (id !== last) {
           const canvas = document.createElement("canvas");
           canvas.width = canvas.height = 1024;
