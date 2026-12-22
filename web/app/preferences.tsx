@@ -211,6 +211,7 @@ export function PreferencesMenu() {
           </select>
         </label>
         <SurfaceOptions language={language}/>
+        <GeomagneticOptions language={language}/>
         <label className="sky-guide-option">
           {plasmaNames[language]}
           <input type="checkbox" checked={plasma} onChange={event=>{
@@ -286,4 +287,43 @@ export function PreferencesMenu() {
       </div>
     </div>
   );
+}
+
+function GeomagneticOptions({language}:{language:Language}){
+  const [options,setOptions]=useState({lines:false,proton:false,energy:100,pitch:60});
+  const [status,setStatus]=useState("");
+  useLayoutEffect(()=>{
+    const send=()=>window.dispatchEvent(new CustomEvent("spaceeyes:igrf",{detail:options}));
+    const receive=(e:Event)=>setStatus((e as CustomEvent<string>).detail);
+    window.addEventListener("spaceeyes:igrf-ready",send);
+    window.addEventListener("spaceeyes:igrf-status",receive);
+    send();
+    return ()=>{
+      window.removeEventListener("spaceeyes:igrf-ready",send);
+      window.removeEventListener("spaceeyes:igrf-status",receive);
+    };
+  },[options]);
+  const zh=language.startsWith("zh");
+  return <>
+    <label className="sky-guide-option">{zh?"地球内源磁力线":"Earth field lines"} · IGRF-14
+      <input type="checkbox" checked={options.lines} onChange={e=>setOptions({...options,lines:e.target.checked})}/>
+    </label>
+    <label className="sky-guide-option">{zh?"试验质子 · 非实测":"Test proton · simulated"}
+      <input type="checkbox" checked={options.proton} onChange={e=>setOptions({...options,proton:e.target.checked})}/>
+    </label>
+    {options.proton && <fieldset className="logo-choice">
+      <legend>{zh?"静磁场轨迹":"Frozen field"} · ECEF (+2 Rₑ, 0, 0) · 0.25 s</legend>
+      <label>{zh?"能量":"Energy"} {options.energy} keV
+        <input type="range" min={10} max={1000} step={10} value={options.energy}
+          onChange={e=>setOptions({...options,energy:e.target.valueAsNumber})}/>
+      </label>
+      <label>{zh?"俯仰角":"Pitch angle"} {options.pitch}°
+        <input type="range" min={0} max={180} value={options.pitch}
+          onChange={e=>setOptions({...options,pitch:e.target.valueAsNumber})}/>
+      </label>
+    </fieldset>}
+    {(options.lines||options.proton)&&<small role="status">
+      {zh?"地球 · 按月取值，仅限 1900–2029 年":"Earth · monthly, 1900–2029 only"} · IGRF-14 {status}
+    </small>}
+  </>;
 }

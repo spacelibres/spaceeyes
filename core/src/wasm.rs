@@ -33,6 +33,29 @@ impl Drop for WasmCore {
 #[wasm_bindgen]
 impl WasmCore {
     #[cfg(feature = "browser-render")]
+    pub fn renderer_igrf(
+        &self,
+        cof: &str,
+        lines: bool,
+        proton: bool,
+        energy: f64,
+        pitch: f64,
+    ) -> Result<(), String> {
+        let mut core = self.lock()?;
+        if !lines && !proton {
+            core.geomagnetic = None;
+            return Ok(());
+        }
+        if core.geomagnetic.is_none() {
+            core.geomagnetic = Some(crate::geomagnetic::Layer::new(cof)?);
+        }
+        if let Some(layer) = &mut core.geomagnetic {
+            layer.configure(lines, proton, energy, pitch)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "browser-render")]
     pub fn renderer_magnetosphere(&self, json: &str, now: f64) -> Result<String, String> {
         let mut core = self.lock()?;
         if json != "status" {
