@@ -382,6 +382,7 @@ struct ActivePlasma {
     proxy: Entity,
     arch_entity: Entity,
     warmup: f32,
+    layers: [f32; 4],
     geometry: [f32; 10],
     clock: f32,
     mesh: Handle<Mesh>,
@@ -390,6 +391,45 @@ struct ActivePlasma {
 }
 #[derive(Resource, Default)]
 pub(crate) struct StellarLod(std::collections::HashMap<Entity, ActivePlasma>);
+
+// Conservative culling bound. Keep in sync with stellar.wgsl. Transform
+// propagation has already run when we update the material.
+const PROXY_BOUND: f32 = 12.;
+
+fn approach_layers(current: &mut [f32; 4], target: [f32; 4], delta: f32) {
+    // Cap single-frame changes even after a long frame or a wheel reversal.
+    let step = delta.clamp(0., 1. / 30.) / 0.4;
+    for (value, goal) in current.iter_mut().zip(target) {
+        let change = goal - *value;
+        *value = if change.abs() <= step {
+            goal
+        } else {
+            *value + step.copysign(change)
+        };
+    }
+}
+
+#[test]
+fn warm_zoom_crossings_are_bounded_even_after_a_stall() {
+    let mut layers = [1.; 4];
+    for distance in [11., 5., 8., 6.4, 5., 11.] {
+        let goal = solar_layers(distance, 8., 6., 3.);
+        for frame in 0..30 {
+            let previous = layers;
+            approach_layers(&mut layers, goal, if frame == 0 { 1. } else { 1. / 60. });
+            for i in 0..4 {
+                assert!((previous[i] - layers[i]).abs() <= 0.084);
+            }
+            assert!(layers.windows(2).all(|pair| pair[0] >= pair[1]));
+            if distance == 8. && frame == 3 {
+                break;
+            }
+        }
+        if distance != 8. {
+            assert_eq!(layers, goal);
+        }
+    }
+}
 
 // Distance gates follow the user's radii. A second ramp staggers direct
 // camera cuts even when the first visible frame is already at close range.
@@ -512,19 +552,19 @@ pub(crate) fn sync_stellar_lod(
             param(72),
             physical_radius,
         ];
-        if (if param(72) > 0.5 {
+        let observation = param(72) > 0.5;
+        let outside = match state.0.get(&entity) {
+            Some(active) => distance >= param(56) && (!observation || active.layers == [0.; 4]),
+            None => distance >= param(55),
+        };
+        if (if observation {
             param(73) <= 0.
                 && param(1) <= 0.
                 && (param(2) <= 0. || param(36) <= 0. || param(37) <= 0.)
         } else {
             param(1) == 0. && param(2) == 0.
         }) || !distance.is_finite()
-            || distance
-                >= if state.0.contains_key(&entity) {
-                    param(56)
-                } else {
-                    param(55)
-                }
+            || outside
         {
             continue;
         }
@@ -556,11 +596,7 @@ pub(crate) fn sync_stellar_lod(
                 .spawn((
                     Mesh3d(shared.mesh.clone()),
                     MeshMaterial3d(volume.clone()),
-                    Transform::from_scale(Vec3::splat(if param(72) > 0.5 {
-                        param(71)
-                    } else {
-                        param(13)
-                    })),
+                    Transform::from_scale(Vec3::splat(PROXY_BOUND)),
                     ChildOf(root),
                 ))
                 .id();
@@ -569,6 +605,7 @@ pub(crate) fn sync_stellar_lod(
                 proxy,
                 arch_entity,
                 warmup: 0.,
+                layers: [0.; 4],
                 geometry,
                 clock: 0.,
                 mesh,
@@ -583,12 +620,17 @@ pub(crate) fn sync_stellar_lod(
             active.geometry = geometry;
         }
         active.clock = emitter.clock;
-        let observation = param(72) > 0.5;
         active.warmup =
             (active.warmup + time.as_ref().map_or(1.6, |t| t.delta_secs().min(0.1))).min(1.6);
         let legacy = ((param(56) - distance) / (param(56) - param(57))).clamp(0., 1.);
         let [corona, arch, plasma, wind] = if observation {
-            solar_layers(distance, param(55), param(57), active.warmup)
+            let target = solar_layers(distance, param(55), param(57), active.warmup);
+            if let Some(time) = &time {
+                approach_layers(&mut active.layers, target, time.delta_secs());
+            } else {
+                active.layers = target;
+            }
+            active.layers
         } else {
             [legacy; 4]
         };
@@ -600,12 +642,11 @@ pub(crate) fn sync_stellar_lod(
         let mut parameters = emitter.parameters;
         parameters.z = active.clock;
         let mut volume_settings = tuning;
-        let mut outer = param(13);
         if observation {
             // Reserve the two unused uniform slots for the integration weight and proxy radius.
             let shell = param(71);
             let flame = (1. + param(25) + param(26)).min(param(13));
-            outer = shell.max(shell + (flame - shell) * plasma + (param(13) - flame) * wind);
+            let outer = shell.max(shell + (flame - shell) * plasma + (param(13) - flame) * wind);
             volume_settings[18][2] = plasma;
             volume_settings[18][3] = outer;
             // Keep the configured grid fixed. The shader visits only cells
@@ -624,9 +665,6 @@ pub(crate) fn sync_stellar_lod(
             Visibility::Hidden
         });
         if draw_volume {
-            commands
-                .entity(active.proxy)
-                .insert(Transform::from_scale(Vec3::splat(outer)));
             parameters.x = corona;
             if let Some(mut material) = volumes.get_mut(&active.volume) {
                 material.parameters = parameters;

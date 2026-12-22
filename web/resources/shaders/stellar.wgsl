@@ -27,10 +27,14 @@ fn noise(p:vec3<f32>)->f32 {
 @vertex fn vertex(v:Vertex)->Out {
  let model=get_world_from_local(v.instance_index);
  let center=model[3].xyz;
- let world=model*vec4<f32>(v.position,1.0);
- let radius=length(model[0].xyz)/select(param(13u),param(75u),param(72u)>0.5);
+ // Match PROXY_BOUND in stellar_render.rs. Use this frame's uniform for
+ // both rasterization and integration, independent of transform propagation.
+ let outer=select(param(13u),param(75u),param(72u)>0.5);
+ let radius=length(model[0].xyz)/12.0;
+ let offset=(model*vec4<f32>(v.position*(outer/12.0),0.0)).xyz;
+ let world=vec4<f32>(center+offset,1.0);
  var o:Out; o.clip=view.clip_from_world*world;
- o.p=(world.xyz-center)/radius; o.eye=(view.world_position-center)/radius;
+ o.p=offset/radius; o.eye=(view.world_position-center)/radius;
  o.center_radius=vec4<f32>(center,radius);
  return o;
 }
