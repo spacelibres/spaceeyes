@@ -4244,13 +4244,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "spaceenv"
+version = "0.1.63"
+source = "git+https://github.com/spacelibres/STKCraft-SpaceEnv.git?tag=v0.1.63#cba77499acd0fbb7b07ea62f61f9fff9bcd6fefb"
+dependencies = [
+ "libm",
+ "stkcraft-time",
+]
+
+[[package]]
 name = "spaceeyes-core"
-version = "0.0.102"
+version = "0.0.103"
 dependencies = [
  "bevy",
  "hifitime",
  "serde",
  "serde_json",
+ "spaceenv",
  "wasm-bindgen",
 ]
 
@@ -4292,6 +4302,15 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "stkcraft-time"
+version = "0.1.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6359077607a7b878c1923696971131027f4e0f785a23f477ae89ff6267f46f30"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "svg_fmt"

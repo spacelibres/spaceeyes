@@ -17,6 +17,16 @@ import {
   type Language,
 } from "../lib/preferences";
 
+const plasmaNames:Record<Language,string>={
+  "zh-CN":"地球磁层顶 · 来流示踪","zh-TW":"地球磁層頂 · 來流示蹤",en:"Earth magnetopause · flow tracers",
+  ja:"地球磁気圏界面と流れ",ko:"지구 자기권계면과 흐름",es:"Magnetopausa terrestre y flujo",
+  pt:"Magnetopausa terrestre e fluxo",fr:"Magnétopause terrestre et flux",de:"Erdmagnetopause und Strömung",
+  it:"Magnetopausa terrestre e flusso",ru:"Магнитопауза Земли и поток",ar:"حد الغلاف المغناطيسي للأرض والتدفق",
+  hi:"पृथ्वी की चुंबकीय सीमा और प्रवाह",id:"Magnetopause Bumi dan aliran",vi:"Ranh giới từ quyển Trái Đất và dòng chảy",
+  th:"ขอบสนามแม่เหล็กโลกและกระแส",tr:"Dünya manyetopozu ve akış",nl:"Magnetopauze van de aarde en stroming",
+  pl:"Magnetopauza Ziemi i przepływ",fa:"مرز مغناطیسی زمین و جریان",uk:"Магнітопауза Землі та потік",he:"גבול המגנטוספירה של כדור הארץ וזרימה"
+};
+
 const Preferences = createContext({
   language: "zh-CN" as Language,
   index: 0,
@@ -130,6 +140,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 }
 
 export function PreferencesMenu() {
+  const [plasma,setPlasma]=useState(false);
+  const [reading,setReading]=useState("—");
+  useLayoutEffect(()=>{
+    try{setPlasma(localStorage.getItem("spaceeyes.magnetosphere")==="on");}catch{}
+    const update=(event:Event)=>setReading((event as CustomEvent<string>).detail);
+    window.addEventListener("spaceeyes:boundary",update);
+    return ()=>window.removeEventListener("spaceeyes:boundary",update);
+  },[]);
   const { language, index, changeLanguage, changeTheme, classic, changeLogo, cinematic, changeCinema, constellations, changeConstellations, music, effects, changeSound } =
     useContext(Preferences);
   const t = messages[language];
@@ -193,6 +211,18 @@ export function PreferencesMenu() {
           </select>
         </label>
         <SurfaceOptions language={language}/>
+        <label className="sky-guide-option">
+          {plasmaNames[language]}
+          <input type="checkbox" checked={plasma} onChange={event=>{
+            const enabled=event.target.checked;
+            setPlasma(enabled);setReading("—");
+            try{localStorage.setItem("spaceeyes.magnetosphere",enabled?"on":"off");}catch{}
+            window.dispatchEvent(new CustomEvent("spaceeyes:plasma",{detail:enabled}));
+          }}/>
+        </label>
+        {plasma && <small dir="ltr" style={{display:"block",overflowWrap:"anywhere"}}>
+          NOAA L1 · SpaceEnv / Shue 1998<br/>{reading}
+        </small>}
         <label className="sky-guide-option">
           {t.constellations}
           <input type="checkbox" checked={constellations}

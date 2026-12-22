@@ -70,6 +70,7 @@ export interface HostCore extends WasmCoreBinding {
   renderer_sky_guide?(data:string):void;
   renderer_constellations?(enabled:boolean, language:string):void;
   renderer_cinema?(enabled:boolean):void;
+  renderer_magnetosphere?(json:string,now:number):string;
   renderer_solar_wind?(unix:number,speed:number,density:number,now:number):void;
   renderer_sky_colors?(deep:number,primary:number):void;
   start_renderer(canvas: string): void;
@@ -2026,7 +2027,8 @@ export async function createWorkspace(
     reportStartup("ready");
     if (core.renderer_solar_wind && typeof document !== "undefined")
       stopWind = connectWind((unix, speed, density) =>
-        core.renderer_solar_wind?.(unix, speed, density, Date.now() / 1000));
+        core.renderer_solar_wind?.(unix, speed, density, Date.now() / 1000),
+        core.renderer_magnetosphere?.bind(core));
     state.phase=preparedPhase;
     state.startupMs = Math.max(0, workClock() - startupAt);
     state.active = true;

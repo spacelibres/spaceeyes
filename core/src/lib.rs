@@ -166,6 +166,8 @@ impl Default for CoreLimits {
 #[derive(Default)]
 pub struct Core {
     #[cfg(feature = "browser-render")]
+    magnetosphere: Option<magnetosphere::Layer>,
+    #[cfg(feature = "browser-render")]
     solar_wind: Option<solar_wind::Sample>,
     #[cfg(feature = "browser-render")]
     sky_colors: Option<[u32; 2]>,
@@ -862,6 +864,9 @@ mod stellar_render;
 
 #[cfg(feature = "browser-render")]
 mod solar_wind;
+
+#[cfg(feature = "browser-render")]
+mod magnetosphere;
 
 #[cfg(feature = "browser-render")]
 mod solar_surface;

@@ -262,6 +262,7 @@ pub(crate) fn create_browser_app(
     app.add_plugins(display_plugins(canvas))
         .insert_resource(visible_workspace_winit_settings())
         .add_plugins(CoreScenePlugin(core))
+        .add_systems(Update, crate::magnetosphere::draw.after(sync_scene))
         .add_plugins(MaterialPlugin::<crate::ring_texture::RingMaterial>::default())
         .add_plugins(MaterialPlugin::<crate::solar_lighting::SolarMaterial>::default())
         .init_resource::<crate::solar_lighting::SolarMaterials>()

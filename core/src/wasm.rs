@@ -33,6 +33,22 @@ impl Drop for WasmCore {
 #[wasm_bindgen]
 impl WasmCore {
     #[cfg(feature = "browser-render")]
+    pub fn renderer_magnetosphere(&self, json: &str, now: f64) -> Result<String, String> {
+        let mut core = self.lock()?;
+        if json != "status" {
+            let mut next = crate::magnetosphere::Layer::parse(json, now);
+            if let (Some(layer), Some(old)) = (&mut next, &core.magnetosphere) {
+                layer.resume(old);
+            }
+            core.magnetosphere = next;
+        }
+        Ok(core
+            .magnetosphere
+            .as_ref()
+            .map_or_else(String::new, |layer| layer.status(core.clock().epoch())))
+    }
+
+    #[cfg(feature = "browser-render")]
     pub fn renderer_solar_wind(
         &self,
         unix: f64,
