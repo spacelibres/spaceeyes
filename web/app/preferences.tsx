@@ -223,7 +223,7 @@ export function PreferencesMenu() {
           }}/>
         </label>
         {plasma && <small dir="ltr" style={{display:"block",overflowWrap:"anywhere"}}>
-          NOAA L1 · SpaceEnv / Shue 1998 · OMNI Mₘₛ<br/>{language.startsWith("zh")?"青色磁层顶 · 金色弓激波（模型）":"Cyan magnetopause · gold bow shock (models)"}<br/>{reading}
+          NOAA L1 · SpaceEnv / Shue 1998 · OMNI Mₘₛ<br/>{language.startsWith("zh")?"青色磁层顶 · 金色弓激波 · 绿色磁鞘绕流（模型）":"Cyan magnetopause · gold bow shock · green sheath flow (models)"}<br/>{reading}
         </small>}
         <label className="sky-guide-option">
           {t.constellations}

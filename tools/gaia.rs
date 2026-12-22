@@ -1,6 +1,8 @@
 // rustc --edition 2024 -O tools/gaia.rs -o .cache/pack; run from repository root.
 // ESA Gaia Archive TAP CSV queries in prepare-sky-guide.py and same columns for
-// 9.5 <= phot_g_mean_mag < 10.5. NASA bin identities: validation/eyes-stars.json.
+// gaia174.csv: 9.5 <= phot_g_mean_mag < 10.5. band176-{i}.csv:
+// 10.5 <= phot_g_mean_mag < 11.1 AND 5*i <= ra < 5*(i+1), i=0..71.
+// NASA bin identities: validation/eyes-stars.json.
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -23,9 +25,12 @@ fn main() {
             bins.entry((p[2] * 10000.) as i32).or_default().push(p);
         }
     }
-    let mut tiles = vec![Vec::new(); 144];
+    let mut tiles = vec![Vec::new(); 288];
     let mut ids = HashSet::new();
-    for file in ["gaia0", "gaia174"] {
+    for file in ["gaia0".to_owned(), "gaia174".to_owned()]
+        .into_iter()
+        .chain((0..72).map(|i| format!("band176-{i}")))
+    {
         let csv = fs::read_to_string(format!(".cache/{file}.csv")).unwrap();
         for row in csv.lines().skip(1) {
             let v: Vec<_> = row.split(',').collect();
@@ -37,6 +42,8 @@ fn main() {
                 (v[1].parse::<f64>().unwrap() - pm(3) / dec.to_radians().cos()).rem_euclid(360.);
             let dec = dec - pm(4);
             let g = v[5].parse::<f32>().unwrap();
+            assert!(g.is_finite() && g <= 11.1 && ra.is_finite() && dec.abs() <= 90.);
+            assert_eq!(g >= 10.5, file.starts_with("band176-"));
             let (s, c) = dec.to_radians().sin_cos();
             let (y, x) = ra.to_radians().sin_cos();
             let k = (s * 10000.) as i32;
@@ -49,13 +56,14 @@ fn main() {
             }
             let tile = &mut tiles[(ra / 30.) as usize
                 + 12 * (((dec + 90.) / 30.) as usize)
-                + 72 * usize::from(g >= 9.5)];
+                + 72 * (usize::from(g >= 9.5) + usize::from(g >= 10.5) + usize::from(g >= 10.8))];
             tile.extend((ra as f32).to_le_bytes());
             tile.extend((dec as f32).to_le_bytes());
             tile.extend(g.to_le_bytes());
         }
     }
-    assert_eq!(ids.len(), 663556);
+    assert_eq!(ids.len(), 663556 + 589338);
+    assert!(tiles.iter().all(|t| !t.is_empty() && t.len() <= 300000));
     fs::create_dir_all("web/resources/gaia").unwrap();
     println!(
         "{} stars, largest tile {}",

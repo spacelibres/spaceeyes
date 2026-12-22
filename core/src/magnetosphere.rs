@@ -3,6 +3,7 @@ use bevy::{math::DVec3, platform::time::Instant, prelude::*};
 use spaceenv::magnetic::{Jelinek2012BowShock, Shue1998};
 
 const RE_KM: f64 = 6371.2;
+mod sheath;
 const RINGS: usize = 12;
 
 #[derive(serde::Deserialize)]
@@ -39,6 +40,7 @@ pub(crate) struct Layer {
     tdb: f64,
     age: f64,
     offset: f64,
+    paths: std::sync::Arc<[sheath::Path]>,
     shock: Option<Jelinek2012BowShock>,
     // Sunward axial and cylindrical coordinates in RE.
     rings: Option<[(f32, f32); RINGS + 1]>,
@@ -76,7 +78,11 @@ impl Layer {
         let shock = obs
             .mach()
             .and_then(|m| Jelinek2012BowShock::new(obs.pressure(), m).ok());
+        let paths = shock
+            .zip(Shue1998::new(obs.pressure(), obs.bz).ok())
+            .map_or_else(Vec::new, |(bs, mp)| sheath::paths(mp, bs));
         Some(Self {
+            paths: paths.into(),
             shock,
             obs,
             age,
@@ -87,7 +93,7 @@ impl Layer {
         })
     }
     fn distance(&self, epoch: f64) -> f64 {
-        (self.offset + (epoch - self.tdb) * self.obs.speed / RE_KM).rem_euclid(14.)
+        self.offset + (epoch - self.tdb) * self.obs.speed / RE_KM
     }
     pub fn resume(&mut self, old: &Self) {
         self.offset = old.distance(self.tdb);
@@ -118,8 +124,13 @@ impl Layer {
             .shock
             .map_or_else(|| "—".into(), |b| format!("{:.2} Rₑ", b.nose_re()));
         format!(
-            "Pₚ {:.3} nPa · {nose} · Mₘₛ ≈ {mach} · Jelinek 2012 Rbs {shock}",
-            self.obs.pressure()
+            "Pₚ {:.3} nPa · {nose} · Mₘₛ ≈ {mach} · Jelinek 2012 Rbs {shock}{}",
+            self.obs.pressure(),
+            if self.paths.is_empty() {
+                ""
+            } else {
+                " · Souček & Escoubet 2012"
+            }
         )
     }
 }
@@ -156,6 +167,7 @@ pub(crate) fn draw(store: Res<CoreStore>, settings: Res<DisplaySettings>, mut li
     let center = display((e - settings.origin_km) * settings.units_per_km);
     let scale = (RE_KM * settings.units_per_km) as f32;
     let basis = axis.any_orthonormal_pair();
+    let paths = layer.paths.clone();
     let distance = layer.distance(epoch);
     drop(core);
     let cyan = |a| Color::srgba(0.22, 0.82, 1., a);
@@ -170,6 +182,26 @@ pub(crate) fn draw(store: Res<CoreStore>, settings: Res<DisplaySettings>, mut li
             )
         })
     });
+    // Keep each packet in phase with the matching upstream lane across updates.
+    for path in paths.iter() {
+        for lane in 0..48 {
+            let phase = ((lane * 37 + path.ring * 113) % 577) as f64 / 577.;
+            let mut age = (distance - phase * 14.).rem_euclid(14.) as f32;
+            let (sin, cos) = (std::f32::consts::TAU * lane as f32 / 48.).sin_cos();
+            let radial = basis.0 * cos + basis.1 * sin;
+            let world = |p: Vec2| center + (axis * p.x + radial * p.y) * scale;
+            while let Some(head) = path.sample(age) {
+                let tail = path.sample((age - 0.9).max(0.)).unwrap_or(head);
+                lines.line_gradient(
+                    world(head),
+                    world(tail),
+                    Color::srgba(0.25, 1., 0.72, 0.81),
+                    cyan(0.),
+                );
+                age += 14.;
+            }
+        }
+    }
     for (surface, is_shock) in [(rings, false), (front, true)] {
         let Some(rings) = surface else { continue };
         let ink = |a| {
@@ -213,6 +245,25 @@ pub(crate) fn draw(store: Res<CoreStore>, settings: Res<DisplaySettings>, mut li
         }
     }
 }
+#[test]
+fn nasa_omni_and_subthreshold_live_data() {
+    // CDAWeb OMNI_HRO_1MIN, 2024-01-01 00:03 UTC. Reference Mgs_mach_num = 4.9.
+    let row = r#"{"unix":1704067380,"speed":304.4,"density":7.87,"bz":-1.39,"bt":5.34,"temperature":35314,"gse":[-303.6,-9.7,19.9]}"#;
+    let flow = Layer::parse(row, 1704067380.).unwrap();
+    assert!((flow.obs.mach().unwrap() - 4.9).abs() < 0.05);
+    assert_eq!(flow.paths.len(), RINGS - 1);
+    assert!(flow.status(flow.tdb).contains("Souček"));
+    assert!(flow.status(flow.tdb + 120.).is_empty());
+    let weak = r#"{"unix":1797929580,"speed":308.8,"density":1.56,"bz":-0.9,"bt":3.88,"temperature":35905,"gse":[-307.3,7.7,29.9]}"#;
+    let quiet = Layer::parse(weak, 1797929580.).unwrap();
+    assert!(quiet.shock.is_none() && quiet.paths.is_empty());
+    let missing = Layer::parse(&row.replace("35314", "null"), 1704067380.).unwrap();
+    assert!(missing.rings.is_some() && missing.paths.is_empty());
+    let mut resumed = Layer::parse(row, 1704067440.).unwrap();
+    resumed.resume(&flow);
+    assert_eq!(resumed.distance(resumed.tdb), flow.distance(resumed.tdb));
+}
+
 #[test]
 fn shock_requires_supported_pressure_and_mach() {
     let mut obs = Observation {

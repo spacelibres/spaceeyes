@@ -48,7 +48,7 @@ fn decode(b: &[u8]) -> Option<Tile> {
     for row in b.chunks_exact(12) {
         let f = |i: usize| f32::from_le_bytes(row[i..i + 4].try_into().unwrap());
         let (a, d, g) = (f(0), f(4), f(8));
-        if !(0.0..=360.).contains(&a) || !(-90.0..=90.).contains(&d) || !(-5.0..=10.5).contains(&g)
+        if !(0.0..=360.).contains(&a) || !(-90.0..=90.).contains(&d) || !(-5.0..=11.1).contains(&g)
         {
             return None;
         }
@@ -59,7 +59,7 @@ fn decode(b: &[u8]) -> Option<Tile> {
     }
     Some(Tile(Arc::new(spec)))
 }
-pub(crate) const LIMITS: [f32; 7] = [6., 6.5, 7., 7.75, 8.5, 9.5, 10.5];
+pub(crate) const LIMITS: [f32; 7] = [6., 6.5, 7., 7.75, 8.5, 9.5, 11.1];
 pub(crate) fn limit(legacy: f32) -> f32 {
     crate::sky_guide::LIMITS
         .iter()
@@ -102,7 +102,7 @@ pub(crate) fn stream(
     let count = if !enabled {
         0
     } else if lod.current.max(lod.ready) >= 6 {
-        144
+        288
     } else {
         72
     };
@@ -152,17 +152,46 @@ pub(crate) fn stream(
 #[test]
 fn all_sky_load_and_validation() {
     let mut total = 0;
-    for i in 0..144 {
+    let mut resident = Vec::with_capacity(288);
+    for i in 0..288 {
         let bytes = std::fs::read(format!(
             "{}/../web/resources/gaia/{i}.gdr",
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap();
         let t = decode(&bytes).unwrap();
-        assert!(t.0.magnitudes.iter().all(|&g| (g >= 9.5) == (i >= 72)));
+        assert!(t.0.magnitudes.iter().all(|&g| (g >= 9.5) == (i >= 72)
+            && (g >= 10.5) == (i >= 144)
+            && (g >= 10.8) == (i >= 216)));
         total += t.0.magnitudes.len();
+        resident.push(t);
+        if i == 143 {
+            assert_eq!(total, 619603);
+        }
     }
-    assert_eq!(total, 619603);
+    assert_eq!(total, 1_208_684);
+    for fov in [10_f32, 45., 90.] {
+        let p = PerspectiveProjection {
+            fov: fov.to_radians(),
+            aspect_ratio: 16. / 9.,
+            ..default()
+        };
+        let mut seen = [false; 288];
+        for i in 0..360 {
+            let pose = Quat::from_rotation_y((i as f32).to_radians());
+            let mut stars = 0;
+            for (id, tile) in resident.iter().enumerate() {
+                if visible(id, &p, pose) {
+                    seen[id] = true;
+                    stars += tile.0.magnitudes.len();
+                }
+            }
+            assert!(stars > 0 && stars < total);
+        }
+        assert!(seen[144..].iter().any(|s| *s));
+        assert_eq!(&seen[..72], &seen[144..216]);
+        assert_eq!(&seen[..72], &seen[216..]);
+    }
     assert!(decode(&[0; 11]).is_none());
     assert!(decode(&[255; 12]).is_none());
 }
