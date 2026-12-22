@@ -1,8 +1,10 @@
 import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { brotliCompressSync, brotliDecompressSync, constants, gzipSync, gunzipSync } from 'node:zlib';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 await mkdir(new URL("../public/assets/", import.meta.url), { recursive: true });
+await copyFile(new URL("../resources/58674.enlil",import.meta.url),new URL("../public/58674.enlil",import.meta.url));
+await cp(new URL("../resources/gaia",import.meta.url),new URL("../public/assets/gaia",import.meta.url),{recursive:true});
 // NASA ISS042E099123, 2015-01-04, Expedition 42. Preserve the original NASA JPEG.
 const cabinName = 'cupola-iss042e099123.jpg';
 const cabin = await readFile(new URL('../resources/iss/'+cabinName, import.meta.url));

@@ -1,5 +1,6 @@
 import {connectTiles} from "./surface-tiles.ts";
 import {positionPrefetchCandidates} from "./position-prefetch.ts";
+import {connectEnlil} from "./enlil.ts";
 import {connectIgrf,type IgrfRenderer} from "./igrf.ts";
 import {GeometryWorkerPool} from "./trajectory-geometry-pool.ts";
 import {TrajectoryGeometryClient,geometryOrNative,type GeometryRequest} from "./trajectory-geometry-client.ts";
@@ -71,6 +72,7 @@ export interface HostCore extends WasmCoreBinding {
   renderer_sky_guide?(data:string):void;
   renderer_constellations?(enabled:boolean, language:string):void;
   renderer_cinema?(enabled:boolean):void;
+  renderer_enlil?(data:Uint8Array,enabled:boolean):string;
   renderer_igrf?:IgrfRenderer;
   renderer_magnetosphere?(json:string,now:number):string;
   renderer_solar_wind?(unix:number,speed:number,density:number,now:number):void;
@@ -668,6 +670,7 @@ export async function createWorkspace(
   };
   let wakeDestination: (() => void) | undefined;
   const stopTiles=connectTiles(core);
+  let stopEnlil:(()=>void)|undefined;
   let stopIgrf:(()=>void)|undefined;
   let stopWind: (() => void) | undefined;
   const dispose = () =>
@@ -675,6 +678,7 @@ export async function createWorkspace(
       observationToken++;
       closed = true;
       stopTiles();
+      stopEnlil?.();
       stopIgrf?.();
       stopWind?.();
       wakeDestination?.();
@@ -2029,6 +2033,8 @@ export async function createWorkspace(
       assertLive();
     }
     reportStartup("ready");
+    if(core.renderer_enlil && typeof window!=="undefined")
+      stopEnlil=connectEnlil(core.renderer_enlil.bind(core));
     if(core.renderer_igrf && typeof window!=="undefined")
       stopIgrf=connectIgrf(core.renderer_igrf.bind(core));
     if (core.renderer_solar_wind && typeof document !== "undefined")

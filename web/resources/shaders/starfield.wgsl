@@ -24,7 +24,9 @@ struct Output { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f3
   out.color=vec4<f32>(0.40,0.65,1.0,0.058*lod.w*observer.w);
   return out;
  }
- let relative=v.position-observer.xyz;
+ // Gaia supplement has directions and apparent G only. Use the 10 pc
+ // magnitude zero point in shader units, independent of the observer.
+ let relative=select(v.position-observer.xyz,v.position*30.856776,v.source.y< -0.5);
  if (v.source.y<0.5 && v.source.x>max(lod.x,lod.y)) {out.position=vec4<f32>(2.0,2.0,2.0,1.0);out.uv=v.uv;out.color=vec4<f32>(0.0);return out;}
  if (dot(relative,relative)<=1e-30) {
   out.position=vec4<f32>(2.0,2.0,2.0,1.0);

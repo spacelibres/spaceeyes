@@ -81,7 +81,8 @@ impl StarIndex {
         let mut result = None;
         for layer in core.starfields.values() {
             let spec = &layer.spec;
-            if !spec.source.starts_with("NASA Eyes stars.") {
+            let gaia = spec.source == "Gaia DR3";
+            if !gaia && !spec.source.starts_with("NASA Eyes stars.") {
                 continue;
             }
             let (min_range, stars) = self.bands.entry(layer.revision).or_insert_with(|| {
@@ -99,6 +100,12 @@ impl StarIndex {
                 stars.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
                 (min_range, stars)
             });
+            let eye = if gaia { DVec3::ZERO } else { eye };
+            let limit = if gaia {
+                crate::gaia::limit(limit)
+            } else {
+                limit
+            };
             let width = tolerance + 2. * eye.length() / *min_range;
             let start = stars.partition_point(|(z, _)| *z < ray.z - width);
             let g = core.guide.magnitudes(spec);
@@ -115,6 +122,7 @@ impl StarIndex {
                     best = d;
                     result = Some(match g.and_then(|v| v[i]) {
                         Some(m) => format!("Gaia DR3  G {:.3} mag", f32::from(m) * 0.001),
+                        None if gaia => format!("Gaia DR3  G {:.3} mag", spec.magnitudes[i]),
                         None => format!("NASA Eyes  {:.2} mag", spec.magnitudes[i]),
                     });
                 }

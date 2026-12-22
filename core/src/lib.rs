@@ -168,6 +168,8 @@ pub struct Core {
     #[cfg(feature = "browser-render")]
     magnetosphere: Option<magnetosphere::Layer>,
     #[cfg(feature = "browser-render")]
+    enlil: Option<enlil::Field>,
+    #[cfg(feature = "browser-render")]
     geomagnetic: Option<geomagnetic::Layer>,
     #[cfg(feature = "browser-render")]
     solar_wind: Option<solar_wind::Sample>,
@@ -867,6 +869,10 @@ mod stellar_render;
 #[cfg(feature = "browser-render")]
 mod solar_wind;
 
+#[cfg(feature = "browser-render")]
+mod enlil;
+#[cfg(feature = "browser-render")]
+mod gaia;
 #[cfg(feature = "browser-render")]
 mod geomagnetic;
 #[cfg(feature = "browser-render")]

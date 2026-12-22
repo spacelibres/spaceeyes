@@ -33,6 +33,19 @@ impl Drop for WasmCore {
 #[wasm_bindgen]
 impl WasmCore {
     #[cfg(feature = "browser-render")]
+    pub fn renderer_enlil(&self, data: &[u8], enabled: bool) -> Result<String, String> {
+        let mut core = self.lock()?;
+        if !enabled {
+            core.enlil = None;
+        } else if !data.is_empty() {
+            core.enlil = Some(crate::enlil::Field::parse(data)?);
+        }
+        Ok(core
+            .enlil
+            .as_ref()
+            .map_or_else(String::new, |field| field.status(core.clock().epoch())))
+    }
+    #[cfg(feature = "browser-render")]
     pub fn renderer_igrf(
         &self,
         cof: &str,

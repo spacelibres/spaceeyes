@@ -2,6 +2,12 @@
 
 每个迭代版本记录新增能力、验证结果及未完成边界。版本属于当前迭代，不表示修改同名历史分支。
 
+## 网页0.0.174、核心0.0.105 — Gaia 分区星空与 ENLIL 太阳风回放
+
+- ESA Gaia DR3 / DPAC（https://www.cosmos.esa.int/web/gaia/dr3）。tools/gaia.rs 将 663556 条 G < 10.5 记录按可用自行回推至 J2000，排除 NASA 恒星 6 角秒内的候选，新增 619603 颗方向星，不虚构距离、视差或光谱色。七档 G 星等阈值、悬停查询、72 天区各两档数据，最多并行请求三块，每帧接入一块。保留 NASA 星表及插件限额。
+- tools/enlil.rs 对 NOAA SWPC 58674 的 suball.nc（SHA256 839ba6ed41a896b0a88f55a79fb99462b340ee6fa62397da332959b5e142ecb0）解标定并抽样，原始归档 https://archive.data.noaa.gov/satellite-spaceweather/SWPC/Models/ENLIL/swpc_wsaenlil_bkg/2026/12/swpc_wsaenlil_bkg_20261220_0000.tar.gz 。按需加载 169 帧 90×32 地球纬度速度和质量密度切片，投影黄道面，短线按速率径向示意，亮度按 r² 归一化。2026-12-18 至 25 UTC 单次模型回放，与 L1 独立，未模拟局地绕流、外行星或实时滚动更新。新选项中英文。
+- 两项为浏览器内部显示层，依赖当前相机或固定回放文件，不开放离线 MCP 画布控制。已核对 Skill、MCP 说明与锁文件并通过客户端契约。干净目录部署测试、完整 check-core（Renderer、ReleaseWasm、Workspace、NativeCamera）通过，原生 208 项。10、45、90 度各 3600 次原生天区筛选，浏览器 45 度观察到 24 个分块计 159905 条、回放读数变化与太阳系流场。未测 GPU 帧耗、峰值显存，远程打包部署待 CI。
+
 ## 网页0.0.173、核心0.0.104 — 地球内源磁力线与试验质子
 
 - 新增独立的 IGRF-14 磁力线和试验质子开关，与 NOAA L1 来流分离。按需加载 NOAA/NCEI 系数（https://www.ncei.noaa.gov/products/international-geomagnetic-reference-field，SpaceEnv 注册文件 IGRF14.COF，SHA256 02fc7f4573ef453158eec55d2e5b7f4a25df98ca2475a20463f40b8f2bbfebcf），按仿真月分帧追踪，缺少地球姿态或超出有效期不画。

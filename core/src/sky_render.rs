@@ -90,8 +90,16 @@ pub(crate) fn sync_sky(
             m.observer = observer;
             m.flight = Vec4::from_array(core.flight_signal);
             m.lod = Vec4::new(
-                threshold,
-                limits[next],
+                if layer.key.0.is_empty() {
+                    crate::gaia::LIMITS[level]
+                } else {
+                    threshold
+                },
+                if layer.key.0.is_empty() {
+                    crate::gaia::LIMITS[next]
+                } else {
+                    limits[next]
+                },
                 shared_blend,
                 ((now - layer.born_seconds) * 3.0).clamp(0.0, 1.0) as f32,
             );
@@ -108,13 +116,18 @@ pub(crate) fn sync_sky(
         let mut uv = Vec::new();
         let mut source = Vec::new();
         let mut indices = Vec::new();
+        let gaia = key.0.is_empty();
         let photometry = core.guide.magnitudes(&layer.spec);
         for (i, p) in layer.spec.positions_km.chunks_exact(3).enumerate() {
-            let pos = [
-                (p[0] * 1e-13) as f32,
-                (p[2] * 1e-13) as f32,
-                (-p[1] * 1e-13) as f32,
-            ];
+            let pos = if gaia {
+                [p[0] as f32, p[2] as f32, -p[1] as f32]
+            } else {
+                [
+                    (p[0] * 1e-13) as f32,
+                    (p[2] * 1e-13) as f32,
+                    (-p[1] * 1e-13) as f32,
+                ]
+            };
             // Apply the observed G minus catalog magnitude as a flux ratio.
             // Preserve the distance term and original visibility thresholds.
             let shift = photometry
@@ -122,7 +135,11 @@ pub(crate) fn sync_sky(
                 .map_or(0., |g| f32::from(g) * 0.001 - layer.spec.magnitudes[i]);
             let lum = (301.28f64.ln()
                 - 0.4
-                    * (layer.spec.absolute_magnitudes[i] + shift) as f64
+                    * (if gaia {
+                        layer.spec.magnitudes[i]
+                    } else {
+                        layer.spec.absolute_magnitudes[i] + shift
+                    }) as f64
                     * std::f64::consts::LN_10)
                 .clamp(-1e30, 1e30) as f32;
             let c = &layer.spec.colors_rgb[i * 3..i * 3 + 3];
@@ -132,7 +149,9 @@ pub(crate) fn sync_sky(
                 uv.push(corner);
                 source.push([
                     layer.spec.magnitudes[i],
-                    if layer.spec.kind == crate::starfield::StarfieldKind::Galaxy {
+                    if gaia {
+                        -1.0
+                    } else if layer.spec.kind == crate::starfield::StarfieldKind::Galaxy {
                         1.0f32
                     } else {
                         0.0

@@ -263,6 +263,7 @@ pub(crate) fn create_browser_app(
         .insert_resource(visible_workspace_winit_settings())
         .add_plugins(CoreScenePlugin(core))
         .add_systems(Update, crate::magnetosphere::draw.after(sync_scene))
+        .add_systems(Update, crate::enlil::draw.after(sync_scene))
         .add_systems(Update, crate::geomagnetic::draw.after(sync_scene))
         .add_plugins(MaterialPlugin::<crate::ring_texture::RingMaterial>::default())
         .add_plugins(MaterialPlugin::<crate::solar_lighting::SolarMaterial>::default())
@@ -279,6 +280,14 @@ pub(crate) fn create_browser_app(
                 .after(crate::face_texture::resolve_faces)
                 .after(attach_visuals)
                 .after(sync_scene),
+        )
+        .init_asset::<crate::gaia::Tile>()
+        .init_asset_loader::<crate::gaia::Loader>()
+        .add_systems(
+            Update,
+            crate::gaia::stream
+                .after(sync_scene)
+                .before(crate::sky_render::sync_sky),
         )
         .add_plugins(MaterialPlugin::<crate::sky_render::SkyMaterial>::default())
         .add_plugins((

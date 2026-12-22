@@ -211,6 +211,7 @@ export function PreferencesMenu() {
           </select>
         </label>
         <SurfaceOptions language={language}/>
+        <EnlilOptions language={language}/>
         <GeomagneticOptions language={language}/>
         <label className="sky-guide-option">
           {plasmaNames[language]}
@@ -324,6 +325,33 @@ function GeomagneticOptions({language}:{language:Language}){
     </fieldset>}
     {(options.lines||options.proton)&&<small role="status">
       {zh?"地球 · 按月取值，仅限 1900–2029 年":"Earth · monthly, 1900–2029 only"} · IGRF-14 {status}
+    </small>}
+  </>;
+}
+
+function EnlilOptions({language}:{language:Language}){
+  const [on,setOn]=useState(false);
+  const [value,setValue]=useState("");
+  const zh=language.startsWith("zh");
+  useLayoutEffect(()=>{
+    const send=()=>window.dispatchEvent(new CustomEvent("spaceeyes:enlil",{detail:on}));
+    const read=(e:Event)=>setValue((e as CustomEvent<string>).detail);
+    window.addEventListener("spaceeyes:enlil-ready",send);
+    window.addEventListener("spaceeyes:enlil-status",read);
+    send();
+    return ()=>{
+      window.removeEventListener("spaceeyes:enlil-ready",send);
+      window.removeEventListener("spaceeyes:enlil-status",read);
+    };
+  },[on]);
+  return <>
+    <label className="sky-guide-option">{zh?"太阳风模型回放":"Solar wind replay"} · ENLIL
+      <input type="checkbox" checked={on} onChange={e=>setOn(e.target.checked)}/>
+    </label>
+    {on&&<small dir="ltr" style={{display:"block",overflowWrap:"anywhere"}}>
+      NOAA #58674 · 2026-12-18 00:01 – 12-25 00:01 UTC<br/>
+      {zh?"地球纬度切片 · 亮度表征归一化密度，暖色更快":"Earth-latitude slice · normalized density, warmer = faster"}<br/>
+      {value==="—"?(zh?"仿真时间超出范围":"Outside model interval"):value}
     </small>}
   </>;
 }
