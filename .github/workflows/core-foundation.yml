@@ -36,6 +36,8 @@ jobs:
           set -euo pipefail
           root=web/.next/standalone
           test -f "$root/web/server.js"
+          install -Dm755 web/bin/enlil-pack "$root/web/bin/enlil-pack"
+          test -x "$root/web/bin/enlil-pack"
           rm -rf -- "$root/web/.cache" "$root/web/.next/cache"
           cp -a web/public "$root/web/public"
           cp -a web/.next/static "$root/web/.next/static"

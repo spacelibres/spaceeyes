@@ -1,6 +1,6 @@
 use crate::runtime::{CoreStore, DisplaySettings};
 use bevy::{math::DVec3, platform::time::Instant, prelude::*};
-use spaceenv::magnetic::Shue1998;
+use spaceenv::magnetic::{Jelinek2012BowShock, Shue1998};
 
 const RE_KM: f64 = 6371.2;
 const RINGS: usize = 12;
@@ -11,10 +11,22 @@ struct Observation {
     speed: f64,
     density: f64,
     bz: f64,
+    bt: Option<f64>,
+    temperature: Option<f64>,
     gse: [f64; 3],
 }
 
 impl Observation {
+    // NASA OMNI magnetosonic approximation. B in nT, T in K, N in cm^-3.
+    fn mach(&self) -> Option<f64> {
+        let (b, t) = (self.bt?, self.temperature?);
+        if b <= 0. || t <= 0. || b + 0.02 < self.bz.abs() {
+            return None;
+        }
+        let alfven = 20. * b / self.density.sqrt();
+        let sound = 0.12 * (t + 128000.).sqrt();
+        Some(self.speed / alfven.hypot(sound))
+    }
     // Proton contribution only. cm^-3 × (km/s)^2 to nPa.
     fn pressure(&self) -> f64 {
         1.67262192595e-6 * self.density * self.speed.powi(2)
@@ -27,6 +39,7 @@ pub(crate) struct Layer {
     tdb: f64,
     age: f64,
     offset: f64,
+    shock: Option<Jelinek2012BowShock>,
     // Sunward axial and cylindrical coordinates in RE.
     rings: Option<[(f32, f32); RINGS + 1]>,
 }
@@ -60,7 +73,11 @@ impl Layer {
                 }
                 Some(rings)
             });
+        let shock = obs
+            .mach()
+            .and_then(|m| Jelinek2012BowShock::new(obs.pressure(), m).ok());
         Some(Self {
+            shock,
             obs,
             age,
             offset: 0.,
@@ -93,7 +110,17 @@ impl Layer {
             },
             |r| format!("R₀ {:.2} Rₑ", r[0].0),
         );
-        format!("Pₚ {:.3} nPa · {nose}", self.obs.pressure())
+        let mach = self
+            .obs
+            .mach()
+            .map_or_else(|| "—".into(), |m| format!("{m:.2}"));
+        let shock = self
+            .shock
+            .map_or_else(|| "—".into(), |b| format!("{:.2} Rₑ", b.nose_re()));
+        format!(
+            "Pₚ {:.3} nPa · {nose} · Mₘₛ ≈ {mach} · Jelinek 2012 Rbs {shock}",
+            self.obs.pressure()
+        )
     }
 }
 
@@ -103,7 +130,11 @@ pub(crate) fn draw(store: Res<CoreStore>, settings: Res<DisplaySettings>, mut li
     let Some(layer) = core.magnetosphere.as_ref().filter(|l| l.live(epoch)) else {
         return;
     };
-    let Some(rings) = layer.rings else { return };
+    let rings = layer.rings;
+    let shock = layer.shock;
+    if rings.is_none() && shock.is_none() {
+        return;
+    }
     let (Ok(earth), Ok(sun)) = (
         core.object_state_at("earth", epoch),
         core.object_state_at("sun", epoch),
@@ -128,35 +159,79 @@ pub(crate) fn draw(store: Res<CoreStore>, settings: Res<DisplaySettings>, mut li
     let distance = layer.distance(epoch);
     drop(core);
     let cyan = |a| Color::srgba(0.22, 0.82, 1., a);
-    for lane in 0..48 {
-        let edge = |k: usize| {
-            let (sin, cos) = (std::f32::consts::TAU * k as f32 / 48.).sin_cos();
-            basis.0 * cos + basis.1 * sin
+    // Jelinek paraboloid sampled uniformly in cylindrical radius. Use only dayside.
+    let front = shock.map(|b| {
+        let nose = b.nose_re();
+        std::array::from_fn::<_, { RINGS + 1 }, _>(|i| {
+            let x = nose * (1. - (i as f64 / RINGS as f64).powi(2));
+            (
+                x as f32,
+                b.cylindrical_radius_re(x).expect("dayside") as f32,
+            )
+        })
+    });
+    for (surface, is_shock) in [(rings, false), (front, true)] {
+        let Some(rings) = surface else { continue };
+        let ink = |a| {
+            if is_shock {
+                Color::srgba(1., 0.68, 0.24, a)
+            } else {
+                cyan(a)
+            }
         };
-        let radial = edge(lane);
-        let mut prev = center + axis * rings[0].0 * scale;
-        for (i, &(axial, radius)) in rings.iter().enumerate().skip(1) {
-            let point = center + (axis * axial + radial * radius) * scale;
-            if lane % 6 == 0 {
-                lines.line(prev, point, cyan(0.26));
+        for lane in 0..48 {
+            let edge = |k: usize| {
+                let (sin, cos) = (std::f32::consts::TAU * k as f32 / 48.).sin_cos();
+                basis.0 * cos + basis.1 * sin
+            };
+            let radial = edge(lane);
+            let mut prev = center + axis * rings[0].0 * scale;
+            for (i, &(axial, radius)) in rings.iter().enumerate().skip(1) {
+                let point = center + (axis * axial + radial * radius) * scale;
+                if lane % 6 == 0 {
+                    lines.line(prev, point, ink(0.26));
+                }
+                if i % 3 == 0 {
+                    lines.line(
+                        point,
+                        center + (axis * axial + edge(lane + 1) * radius) * scale,
+                        ink(0.22),
+                    );
+                }
+                prev = point;
+                if !is_shock && front.is_some() {
+                    continue;
+                }
+                // Uniform upstream advection at measured bulk speed. Lane phase is
+                // display sampling only. No propagation inside the boundary.
+                let phase = ((lane * 37 + i * 113) % 577) as f64 / 577.;
+                let d = (phase * 14. - distance).rem_euclid(14.) as f32;
+                let head = point + axis * (d * scale);
+                let alpha = 0.75 * d.min(1.) * (14. - d).min(1.);
+                lines.line_gradient(head, head + axis * (0.65 * scale), cyan(alpha), cyan(0.));
             }
-            if i % 3 == 0 {
-                lines.line(
-                    point,
-                    center + (axis * axial + edge(lane + 1) * radius) * scale,
-                    cyan(0.22),
-                );
-            }
-            prev = point;
-            // Uniform upstream advection at measured bulk speed. Lane phase is
-            // display sampling only. No propagation inside the boundary.
-            let phase = ((lane * 37 + i * 113) % 577) as f64 / 577.;
-            let d = (phase * 14. - distance).rem_euclid(14.) as f32;
-            let head = point + axis * (d * scale);
-            let alpha = 0.75 * d.min(1.) * (14. - d).min(1.);
-            lines.line_gradient(head, head + axis * (0.65 * scale), cyan(alpha), cyan(0.));
         }
     }
+}
+#[test]
+fn shock_requires_supported_pressure_and_mach() {
+    let mut obs = Observation {
+        unix: 0.,
+        speed: 400.,
+        density: 5.,
+        bz: -2.,
+        bt: Some(5.),
+        temperature: Some(100000.),
+        gse: [-400., 0., 0.],
+    };
+    let m = obs.mach().unwrap();
+    assert!((m - 5.50).abs() < 0.02);
+    let shock = Jelinek2012BowShock::new(obs.pressure(), m).unwrap();
+    assert!(shock.nose_re() > Shue1998::new(obs.pressure(), obs.bz).unwrap().nose_re());
+    obs.bt = Some(30.);
+    assert!(Jelinek2012BowShock::new(obs.pressure(), obs.mach().unwrap()).is_err());
+    obs.temperature = None;
+    assert!(obs.mach().is_none());
 }
 
 #[test]

@@ -6,3 +6,4 @@ public/assets/
 next-env.d.ts
 .cache/
 .env.local
+/bin/enlil-pack*

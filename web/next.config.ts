@@ -9,6 +9,7 @@ const config: NextConfig = {
   },
   // Model conversion resolves this codec dynamically, so Next cannot infer it.
   outputFileTracingIncludes: {
+    "/api/enlil": ["./bin/enlil-pack*"],
     "/*": [
       "./node_modules/@loaders.gl/textures/package.json",
       "./node_modules/@loaders.gl/textures/dist/index.cjs",

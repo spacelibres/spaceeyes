@@ -223,7 +223,7 @@ export function PreferencesMenu() {
           }}/>
         </label>
         {plasma && <small dir="ltr" style={{display:"block",overflowWrap:"anywhere"}}>
-          NOAA L1 · SpaceEnv / Shue 1998<br/>{reading}
+          NOAA L1 · SpaceEnv / Shue 1998 · OMNI Mₘₛ<br/>{language.startsWith("zh")?"青色磁层顶 · 金色弓激波（模型）":"Cyan magnetopause · gold bow shock (models)"}<br/>{reading}
         </small>}
         <label className="sky-guide-option">
           {t.constellations}
@@ -330,11 +330,12 @@ function GeomagneticOptions({language}:{language:Language}){
 }
 
 function EnlilOptions({language}:{language:Language}){
+  const [mode,setMode]=useState("archive");
   const [on,setOn]=useState(false);
   const [value,setValue]=useState("");
   const zh=language.startsWith("zh");
   useLayoutEffect(()=>{
-    const send=()=>window.dispatchEvent(new CustomEvent("spaceeyes:enlil",{detail:on}));
+    const send=()=>window.dispatchEvent(new CustomEvent("spaceeyes:enlil",{detail:on?mode:""}));
     const read=(e:Event)=>setValue((e as CustomEvent<string>).detail);
     window.addEventListener("spaceeyes:enlil-ready",send);
     window.addEventListener("spaceeyes:enlil-status",read);
@@ -343,15 +344,18 @@ function EnlilOptions({language}:{language:Language}){
       window.removeEventListener("spaceeyes:enlil-ready",send);
       window.removeEventListener("spaceeyes:enlil-status",read);
     };
-  },[on]);
+  },[on,mode]);
   return <>
     <label className="sky-guide-option">{zh?"太阳风模型回放":"Solar wind replay"} · ENLIL
       <input type="checkbox" checked={on} onChange={e=>setOn(e.target.checked)}/>
     </label>
     {on&&<small dir="ltr" style={{display:"block",overflowWrap:"anywhere"}}>
-      NOAA #58674 · 2026-12-18 00:01 – 12-25 00:01 UTC<br/>
+      <select aria-label={zh?"太阳风批次":"Solar wind run"} value={mode} onChange={e=>setMode(e.target.value)}>
+        <option value="archive">NOAA #58674</option>
+        <option value="latest">{zh?"最新可用批次 · 每小时检查":"Latest available · hourly check"}</option>
+      </select><br/>
       {zh?"地球纬度切片 · 亮度表征归一化密度，暖色更快":"Earth-latitude slice · normalized density, warmer = faster"}<br/>
-      {value==="—"?(zh?"仿真时间超出范围":"Outside model interval"):value}
+      {value.endsWith("· —")?value.slice(0,-1)+(zh?"仿真时间超出范围":"Outside model interval"):value}
     </small>}
   </>;
 }

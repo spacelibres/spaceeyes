@@ -15,7 +15,7 @@ export function pairedWind(wind:string,mag:string) {
     const gse=[w.proton_vx_gse,w.proton_vy_gse,w.proton_vz_gse];
     if(!b || !w.source || !gse.every(Number.isFinite)) continue;
     const sample=latestWind(JSON.stringify([w]));
-    if(sample)return {...sample,bz:b.bz_gsm,gse,source:w.source};
+    if(sample)return {...sample,bz:b.bz_gsm,bt:b.bt,temperature:w.proton_temperature,gse,source:w.source};
   }
 }
 

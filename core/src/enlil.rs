@@ -1,4 +1,4 @@
-//! NOAA ENLIL 58674. Earth-latitude slice, projected onto the ecliptic.
+//! NOAA ENLIL background runs. Earth-latitude slice, projected onto the ecliptic.
 //! Longitude pi is Earth. Streaks are Eulerian glyphs, not particle orbits.
 use crate::runtime::{CoreStore, DisplaySettings};
 use bevy::{math::DVec3, prelude::*};
@@ -7,10 +7,21 @@ const R: usize = 32;
 const A: usize = 90;
 const START: usize = T + R + A;
 const UNIX: f64 = 1797724800.;
-pub(crate) struct Field(Vec<f32>);
+pub(crate) struct Field(Vec<f32>, f64, u32);
 impl Field {
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() != 4 * (START + 2 * T * R * A) {
+        let size = 4 * (START + 2 * T * R * A);
+        let (unix, run, bytes) = if bytes.len() == size + 12 {
+            let unix = i64::from_le_bytes(bytes[..8].try_into().unwrap());
+            let run = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+            if !(1_300_000_000..4_000_000_000).contains(&unix) || unix % 86400 != 0 || run == 0 {
+                return Err("ENLIL reference".into());
+            }
+            (unix as f64, run, &bytes[12..])
+        } else {
+            (UNIX, 58674, bytes)
+        };
+        if bytes.len() != size {
             return Err("ENLIL length".into());
         }
         let v: Vec<_> = bytes
@@ -25,10 +36,10 @@ impl Field {
         {
             return Err("ENLIL data".into());
         }
-        Ok(Self(v))
+        Ok(Self(v, unix, run))
     }
     fn frame(&self, epoch: f64) -> Option<(usize, f32)> {
-        let t = (hifitime::Epoch::from_tdb_seconds(epoch).to_unix_seconds() - UNIX) as f32;
+        let t = (hifitime::Epoch::from_tdb_seconds(epoch).to_unix_seconds() - self.1) as f32;
         if !(self.0[0]..=self.0[T - 1]).contains(&t) {
             return None;
         }
@@ -41,13 +52,19 @@ impl Field {
         (interp(j), interp(j + 1))
     }
     pub fn status(&self, epoch: f64) -> String {
+        let date = |i: usize| {
+            let (y, m, d, h, min, _, _) =
+                hifitime::Epoch::from_unix_seconds(self.1 + self.0[i] as f64).to_gregorian_utc();
+            format!("{y}-{m:02}-{d:02} {h:02}:{min:02}")
+        };
+        let label = format!("NOAA #{} · {} – {} UTC", self.2, date(0), date(T - 1));
         let Some(frame) = self.frame(epoch) else {
-            return "—".into();
+            return format!("{label} · —");
         };
         // 181 degrees, radial index 280. Label as grid, not in situ.
         let (speed, rho) = self.sample(frame, 45, 17);
         format!(
-            "181° · {:.3} AU · {speed:.1} km/s · {rho:.2e} kg/m³",
+            "{label} · 181° · {:.3} AU · {speed:.1} km/s · {rho:.2e} kg/m³",
             self.0[T + 17] / 149_597_870.7_f64 as f32
         )
     }
@@ -116,4 +133,12 @@ fn noaa_reference_and_time_bounds() {
     let (v, rho) = field.sample(field.frame(epoch(172844.484375)).unwrap(), 45, 17);
     assert!((v - 654.798).abs() < 0.001 && (rho - 4.20636e-21).abs() < 1e-26);
     assert!(Field::parse(&bytes[1..]).is_err());
+    let mut next = 1797811200_i64.to_le_bytes().to_vec();
+    next.extend(58675_u32.to_le_bytes());
+    next.extend(bytes);
+    let newer = Field::parse(&next).unwrap();
+    assert_eq!(newer.frame(epoch(86400.)), field.frame(epoch(0.)));
+    assert!(newer.status(epoch(86400.)).contains("#58675"));
+    next[0] = 1;
+    assert!(Field::parse(&next).is_err());
 }

@@ -22,3 +22,11 @@ test("NOAA prefix selects newest usable UTC sample and ignores partial tail", ()
   assert.equal(latestWind('[{"active":'), undefined);
   assert.equal(latestWind(JSON.stringify([{...row, proton_speed:-1}])), undefined);
 });
+
+test("same minute supplies magnetic magnitude and proton temperature",()=>{
+ const shared={source:"SOLAR1",active:true,overall_quality:0,time_tag:"2026-12-22T08:53:00"};
+ const w={...shared,proton_vx_gse:-307.3,proton_vy_gse:7.7,proton_vz_gse:29.9,proton_speed:308.8,proton_density:1.56,proton_temperature:35905};
+ const row=pairedWind(JSON.stringify([w]),JSON.stringify([{...shared,bz_gsm:-2,bt:4}]));
+ assert.equal(row?.temperature,35905);
+ assert.equal(row?.bt,4);
+});
