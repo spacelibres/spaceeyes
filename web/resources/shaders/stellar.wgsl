@@ -106,7 +106,7 @@ struct PlasmaOutput {
  // Tangent rays cross both sides of the hot layer. Compensate their
  // long optical paths continuously, without changing Parker wind density.
  let flame_gain=param(24u)*select(1.0,mix(1.0,0.14,smoothstep(0.8,1.04,impact2)),observation);
- let wind_gain=select(parameters.x,0.09*parameters.y,observation)*param(9u);
+ let wind_gain=select(parameters.x,select(0.09,0.24,parameters.w>=1.0)*parameters.y,observation)*param(9u);
  let flight_span=select(WIND_TRAVEL[63],profile.data[63].y,profile.data[0].z>0.5);
  var light=vec3<f32>(0.0);
  var transmission=1.0;
@@ -141,10 +141,12 @@ struct PlasmaOutput {
     let channels=smoothstep(param(18u),param(19u),noise(dir*param(17u)));
     // A 3D Cartesian material field pulled back along radial Parker characteristics.
     // At fixed material label, increasing time means increasing radius, in all directions.
-    let phase=fract((physical.y-model_time)/flight_span);
+    let phase=fract(physical.y/flight_span-select(model_time/flight_span,parameters.w-1.0,parameters.w>=1.0));
     let material_point=dir*(1.0+11.0*phase);
     let parcel_noise=noise(material_point*param(20u));
-    let parcels=smoothstep(param(21u),param(22u),parcel_noise)*smoothstep(0.0,param(23u),phase)*(1.0-smoothstep(1.0-param(23u),1.0,phase));
+    let envelope=smoothstep(0.0,param(23u),phase)*(1.0-smoothstep(1.0-param(23u),1.0,phase));
+    let knots=smoothstep(param(21u),param(22u),parcel_noise);
+    let parcels=select(knots,0.16+0.84*knots,parameters.w>=1.0)*envelope;
     // Relative n_e squared emissivity, then an explicit power-law display enhancement.
     let relative_emission=physical.x*physical.x*pow(param(51u)/5.0,2.0);
     wind=channels*parcels*wind_gain*pow(relative_emission,param(10u))*(1.0-smoothstep(param(14u),param(13u),r));

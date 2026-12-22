@@ -166,6 +166,8 @@ impl Default for CoreLimits {
 #[derive(Default)]
 pub struct Core {
     #[cfg(feature = "browser-render")]
+    solar_wind: Option<solar_wind::Sample>,
+    #[cfg(feature = "browser-render")]
     sky_colors: Option<[u32; 2]>,
     #[cfg(feature = "browser-render")]
     cinema: bool,
@@ -857,6 +859,9 @@ mod annotation_tests {
 
 #[cfg(feature = "browser-render")]
 mod stellar_render;
+
+#[cfg(feature = "browser-render")]
+mod solar_wind;
 
 #[cfg(feature = "browser-render")]
 mod solar_surface;

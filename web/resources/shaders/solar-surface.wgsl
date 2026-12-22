@@ -38,7 +38,7 @@ fn linear_color(c:vec3<f32>)->vec3<f32>{return select(c/12.92,pow((c+vec3<f32>(0
   flow+=cross(centers[i],n)*local*35.0;
   activity+=local*(0.72+0.18*sin(t*0.3+f32(i)));
  }
- let q=n*max(p(59u),0.1)+flow*0.025;
+ let q=n*max(p(59u),0.1)+flow*0.025+0.004*sin(n.zxy*31.0+flow+t*2.0);
  let a=noise(q*9.0+flow*0.15);
  let b=noise(q*47.0+flow*0.55);
  let footprint=fwidth(q);

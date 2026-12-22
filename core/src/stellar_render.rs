@@ -390,7 +390,10 @@ struct ActivePlasma {
     arches: Handle<ProminenceMaterial>,
 }
 #[derive(Resource, Default)]
-pub(crate) struct StellarLod(std::collections::HashMap<Entity, ActivePlasma>);
+pub(crate) struct StellarLod(
+    std::collections::HashMap<Entity, ActivePlasma>,
+    crate::solar_wind::Flow,
+);
 
 // Conservative culling bound. Keep in sync with stellar.wgsl. Transform
 // propagation has already run when we update the material.
@@ -489,11 +492,17 @@ pub(crate) fn sync_stellar_lod(
                 p.distance(transform.translation()) / radius
             });
         let mut physical_radius = 695700.;
+        let mut factors = [1.; 2];
         if let Some(store) = &store
             && let Ok(core) = store.0.lock()
             && let Ok(body) = core.object_state_at(&emitter.source, core.clock().epoch())
         {
             physical_radius = body.radius_km as f32;
+            if emitter.source == "sun"
+                && let Some(sample) = &core.solar_wind
+            {
+                factors = sample.factors(core.clock().epoch());
+            }
         }
         let mut tuning = legacy_settings(emitter.parameters);
         // Untuned legacy calls use the generated profile in the external WGSL.
@@ -537,9 +546,18 @@ pub(crate) fn sync_stellar_lod(
             }
         }
 
-        if param(7) < 0.5 {
-            emitter.clock += time.as_ref().map_or(0., |t| t.delta_secs()) * param(5);
-        }
+        let dt = if param(7) < 0.5 && param(5) > 0. {
+            time.as_ref().map_or(0., |t| t.delta_secs())
+        } else {
+            0.
+        };
+        let live_sun = emitter.source == "sun" && param(72) > 0.5 && profile[63].z > 0.;
+        emitter.clock += dt * param(5) * if live_sun { 4. } else { 1. };
+        let flow = live_sun.then(|| {
+            state
+                .1
+                .advance(factors, dt, param(5) * param(6) * 4., profile[63].y)
+        });
         let geometry = [
             param(37),
             param(38),
@@ -652,6 +670,10 @@ pub(crate) fn sync_stellar_lod(
             // Keep the configured grid fixed. The shader visits only cells
             // intersecting the current shell, including its partial edge cell.
             parameters.y = wind;
+            if let Some((phase, gain)) = flow {
+                parameters.w = phase + 1.;
+                parameters.y *= gain;
+            }
         }
         let draw_volume = halo || plasma > 0.;
         commands.entity(active.proxy).insert(if draw_volume {

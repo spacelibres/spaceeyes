@@ -33,6 +33,7 @@ import { activeController } from "../../platform/eyes-controllers.ts";
 import { isLive } from "./time-controls.ts";
 import { solarWorkspaceSettings } from "./solar-settings.ts";
 import { buildStellarTuning } from "../../platform/stellar-tuning.ts";
+import { connectWind } from "./solar-wind-feed.ts";
 import { PluginHost, type PluginContext } from "../../platform/plugin-host.ts";
 import {
   WasmCorePort,
@@ -69,6 +70,7 @@ export interface HostCore extends WasmCoreBinding {
   renderer_sky_guide?(data:string):void;
   renderer_constellations?(enabled:boolean, language:string):void;
   renderer_cinema?(enabled:boolean):void;
+  renderer_solar_wind?(unix:number,speed:number,density:number,now:number):void;
   renderer_sky_colors?(deep:number,primary:number):void;
   start_renderer(canvas: string): void;
   stop_renderer(): void;
@@ -663,11 +665,13 @@ export async function createWorkspace(
   };
   let wakeDestination: (() => void) | undefined;
   const stopTiles=connectTiles(core);
+  let stopWind: (() => void) | undefined;
   const dispose = () =>
     (disposal ??= (async () => {
       observationToken++;
       closed = true;
       stopTiles();
+      stopWind?.();
       wakeDestination?.();
       longTaskObserver?.disconnect();
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visibilityChanged);
@@ -2020,6 +2024,9 @@ export async function createWorkspace(
       assertLive();
     }
     reportStartup("ready");
+    if (core.renderer_solar_wind && typeof document !== "undefined")
+      stopWind = connectWind((unix, speed, density) =>
+        core.renderer_solar_wind?.(unix, speed, density, Date.now() / 1000));
     state.phase=preparedPhase;
     state.startupMs = Math.max(0, workClock() - startupAt);
     state.active = true;

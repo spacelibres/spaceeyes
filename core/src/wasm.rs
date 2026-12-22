@@ -32,6 +32,20 @@ impl Drop for WasmCore {
 
 #[wasm_bindgen]
 impl WasmCore {
+    #[cfg(feature = "browser-render")]
+    pub fn renderer_solar_wind(
+        &self,
+        unix: f64,
+        speed: f32,
+        density: f32,
+        now: f64,
+    ) -> Result<(), String> {
+        if let Some(sample) = crate::solar_wind::Sample::new(unix, speed, density, now) {
+            self.lock()?.solar_wind = Some(sample);
+        }
+        Ok(())
+    }
+
     pub fn set_model_joints(
         &self,
         session: &str,

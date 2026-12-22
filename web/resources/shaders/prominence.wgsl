@@ -16,7 +16,8 @@ fn noise(p:vec3<f32>)->f32 {
 @fragment fn fragment(v:VertexOutput)->@location(0) vec4<f32> {
  if(param(72u)>0.5){
   let phase=v.uv.x-parameters.z*param(67u)*param(70u);
-  let structure=0.45+0.55*noise(vec3<f32>(phase/1800.0,v.uv.y*13.0,0.0));
+  let filament=noise(vec3<f32>(phase/1800.0,v.uv.y*13.0,0.0));
+  let structure=0.26+0.74*smoothstep(0.18,0.82,filament);
   let edge=pow(abs(dot(normalize(v.world_normal),normalize(view.world_position-v.world_position.xyz))),param(47u));
   let alpha=(1.0-exp(-param(68u)*structure*edge))*parameters.x*param(2u);
   return vec4<f32>(mix(rgb(48u),rgb(49u),structure*0.65)*param(69u)*param(36u)*alpha,alpha);
