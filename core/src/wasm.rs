@@ -33,6 +33,16 @@ impl Drop for WasmCore {
 #[wasm_bindgen]
 impl WasmCore {
     #[cfg(feature = "browser-render")]
+    pub fn renderer_mhd(&self, body: &str, data: &[u8]) -> Result<(), String> {
+        let mut core = self.lock()?;
+        core.mhd = if body.is_empty() {
+            None
+        } else {
+            Some(crate::mhd::Replay::parse(body, data, core.clock().epoch())?)
+        };
+        Ok(())
+    }
+    #[cfg(feature = "browser-render")]
     pub fn renderer_enlil(&self, data: &[u8], enabled: bool) -> Result<String, String> {
         let mut core = self.lock()?;
         if !enabled {

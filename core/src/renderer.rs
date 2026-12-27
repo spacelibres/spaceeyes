@@ -263,6 +263,7 @@ pub(crate) fn create_browser_app(
         .insert_resource(visible_workspace_winit_settings())
         .add_plugins(CoreScenePlugin(core))
         .add_systems(Update, crate::magnetosphere::draw.after(sync_scene))
+        .add_systems(Update, crate::mhd::draw.after(sync_scene))
         .add_systems(Update, crate::enlil::draw.after(sync_scene))
         .add_systems(Update, crate::geomagnetic::draw.after(sync_scene))
         .add_plugins(MaterialPlugin::<crate::ring_texture::RingMaterial>::default())

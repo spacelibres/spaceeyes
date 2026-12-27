@@ -212,6 +212,7 @@ export function PreferencesMenu() {
         </label>
         <SurfaceOptions language={language}/>
         <EnlilOptions language={language}/>
+        <MhdOptions language={language}/>
         <GeomagneticOptions language={language}/>
         <label className="sky-guide-option">
           {plasmaNames[language]}
@@ -325,6 +326,36 @@ function GeomagneticOptions({language}:{language:Language}){
     </fieldset>}
     {(options.lines||options.proton)&&<small role="status">
       {zh?"地球 · 按月取值，仅限 1900–2029 年":"Earth · monthly, 1900–2029 only"} · IGRF-14 {status}
+    </small>}
+  </>;
+}
+
+function MhdOptions({language}:{language:Language}){
+  const [mode,setMode]=useState("");
+  const [status,setStatus]=useState("");
+  const zh=language.startsWith("zh");
+  useLayoutEffect(()=>{
+    const send=()=>window.dispatchEvent(new CustomEvent("spaceeyes:mhd",{detail:mode}));
+    const read=(e:Event)=>setStatus((e as CustomEvent<string>).detail);
+    window.addEventListener("spaceeyes:mhd-ready",send);
+    window.addEventListener("spaceeyes:mhd-status",read);
+    send();
+    return ()=>{
+      window.removeEventListener("spaceeyes:mhd-ready",send);
+      window.removeEventListener("spaceeyes:mhd-status",read);
+    };
+  },[mode]);
+  return <>
+    <label className="sky-guide-option">MHD · {zh?"实验回放":"Experimental replay"}
+      <select aria-label="MHD" value={mode} onChange={e=>setMode(e.target.value)}>
+        <option value="">{zh?"关闭":"Off"}</option>
+        <option value="earth">{zh?"地球":"Earth"} · GSE</option>
+        <option value="mars">{zh?"火星":"Mars"} · MSO</option>
+      </select>
+    </label>
+    {mode&&<small role="status" style={{display:"block"}}>
+      {status==="⚠"?(zh?"数据不可用":"Data unavailable"):status} {zh?"聚焦对应行星后拉远。青色为流速矢量，随时间轴循环，非实时观测。":"Focus planet and zoom out. Cyan velocity vectors loop with clock. Not live."}<br/>
+      {mode==="earth"?(zh?"NOAA SOLAR1 2026-12-21 07:27–08:27 UTC · 未作传播校正。磁尾 ΔBz 相对首帧，金正紫负。仅定性参考。":"NOAA SOLAR1 2026-12-21 07:27–08:27 UTC · unshifted. Tail ΔBz vs first frame, gold + / violet −. Qualitative only."):(zh?"MAVEN / Mars Express 论文 Run 1 固定来流 · 100–220 秒，反射球近似。":"MAVEN / Mars Express Run 1 fixed inflow · 100–220 s, reflecting sphere.")}
     </small>}
   </>;
 }

@@ -168,6 +168,8 @@ pub struct Core {
     #[cfg(feature = "browser-render")]
     magnetosphere: Option<magnetosphere::Layer>,
     #[cfg(feature = "browser-render")]
+    mhd: Option<mhd::Replay>,
+    #[cfg(feature = "browser-render")]
     enlil: Option<enlil::Field>,
     #[cfg(feature = "browser-render")]
     geomagnetic: Option<geomagnetic::Layer>,
@@ -877,6 +879,8 @@ mod gaia;
 mod geomagnetic;
 #[cfg(feature = "browser-render")]
 mod magnetosphere;
+#[cfg(feature = "browser-render")]
+mod mhd;
 
 #[cfg(feature = "browser-render")]
 mod solar_surface;
